@@ -2,6 +2,7 @@ import { MaintenanceDashboard } from '@/components/maintenance/dashboard';
 import Link from 'next/link';
 import { requireClient, type ClientBrand, type ClientProfile } from '@/lib/client-auth';
 import type { FazooClient } from '@fazoo/database';
+import { signDownloadUrl } from '@/server/storage';
 import { PageHeader, StatCard } from '@/components/page';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -472,10 +473,12 @@ async function WorkProfile({
 }) {
   let photoSrc: string | null = null;
   if (profile.profile_photo_path) {
-    const { data } = await client.storage
-      .from('profile-photos')
-      .createSignedUrl(profile.profile_photo_path, 300);
-    photoSrc = data?.signedUrl ?? null;
+    photoSrc = await signDownloadUrl(
+      'profile-photos',
+      profile.profile_photo_path,
+      { expiresInSeconds: 300 },
+      client,
+    ).catch(() => null);
   }
 
   const initials = (profile.full_name || 'BA')

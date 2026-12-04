@@ -10,7 +10,6 @@ import {
   sourceFormatLabel,
 } from '@fazoo/config';
 import type {
-  BooklistDocumentKind,
   GeofenceOutcome,
   JobDetailDocument,
   VisitOutcome,
@@ -24,7 +23,7 @@ import {
   type PickedDocument,
 } from '@/lib/documents';
 import { capturePhoto, persistPhoto, type CapturedPhoto } from '@/lib/photos';
-import { enqueueReplace, newRequestId, type OperationName } from '@/lib/offline/db';
+import { enqueueReplace, newRequestId } from '@/lib/offline/db';
 import { flushQueue } from '@/lib/offline/sync';
 import { PrimaryButton } from '@/components/primary-button';
 import { StatusPill } from '@/components/status-pill';
@@ -55,16 +54,13 @@ const OUTCOME_LABEL: Record<VisitOutcome, string> = {
   declined: 'Declined',
 };
 
-const DOCUMENT_KIND_LABEL: Record<BooklistDocumentKind, string> = {
+const DOCUMENT_KIND_LABEL: Record<string, string> = {
   raw_upload: 'What the school gave you',
   ocr_draft: 'Saved draft',
   formatted: 'Formatted Word document',
   printed_proof: 'Printed proof',
   stamped_copy: 'Stamped +1 copy',
 };
-
-/** Stages where nothing more can be recorded against the school. */
-const CLOSED_STAGES = ['declined', 'cancelled', 'completed'] as const;
 
 /** One school's whole journey: gate selfie → booklist → Word → print → stamp. */
 export default function SchoolJob() {
@@ -97,7 +93,7 @@ export default function SchoolJob() {
   const printOrders = detail.data?.print_orders ?? [];
   const timeline = detail.data?.timeline ?? [];
 
-  const current = (kind: BooklistDocumentKind): JobDetailDocument | null =>
+  const current = (kind: JobDetailDocument['kind']): JobDetailDocument | null =>
     documents.find((document) => document.kind === kind && document.is_current) ?? null;
 
   const formatted = current('formatted');
@@ -120,28 +116,6 @@ export default function SchoolJob() {
       await detail.refresh();
     } finally {
       setRefreshing(false);
-    }
-  }
-
-  /** Queue an offline-safe step, then flush so an online BA sees it at once. */
-  async function queue(
-    operation: OperationName,
-    payload: Record<string, unknown>,
-    requestId: string,
-    message: string,
-  ) {
-    setError(null);
-    setSaved(null);
-    setBusy(operation);
-    try {
-      await enqueueReplace(operation, payload, requestId);
-      await flushQueue();
-      setSaved(message);
-      await detail.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save that.');
-    } finally {
-      setBusy(null);
     }
   }
 
@@ -175,7 +149,7 @@ export default function SchoolJob() {
   async function snapStamped() {
     setError(null);
     try {
-      const photo = await capturePhoto(false);
+      const photo = await capturePhoto(false, 'campaign');
       if (photo) {
         setStampedPhoto(photo);
         setStampedFile(null);
@@ -292,14 +266,6 @@ export default function SchoolJob() {
   }
 
   const stage = job.stage;
-  const closed = (CLOSED_STAGES as readonly string[]).includes(stage);
-
-  // The server only accepts these once the admin has published a Word file.
-  const canConfirmCopies = Boolean(formatted) && !closed;
-  // ...and the stamped proof only after a copy count exists.
-  const canUploadStamped = job.copies_requested !== null && !stamped && !closed;
-  const canMarkTaken = stage === 'formatted' && Boolean(formatted);
-  const canRevisit = stage === 'engaged' || stage === 'booklist_offered' || stage === 'declined';
 
   return (
     <Page
@@ -347,7 +313,7 @@ export default function SchoolJob() {
         ) : null}
       </GlassCard>
 
-      {canRevisit ? (
+      {stage === 'engaged' || stage === 'booklist_offered' || stage === 'declined' ? (
         <>
           <SectionLabel>Your next step</SectionLabel>
           <Text className="font-sans mb-2 text-sm leading-6 text-muted">
@@ -377,27 +343,41 @@ export default function SchoolJob() {
               busy={busy === `open-${formatted.id}`}
               onPress={() => void openDocument(formatted)}
             />
-            {canMarkTaken ? (
+            {stage === 'formatted' ? (
               <PrimaryButton
                 label="I have taken it to the school"
                 variant="secondary"
                 icon="walk"
                 busy={busy === 'mark_pending_school_approval'}
-                onPress={() =>
-                  void queue(
-                    'mark_pending_school_approval',
-                    { p_job_id: jobId, p_client_request_id: newRequestId() },
-                    newRequestId(),
-                    'Recorded — the school now has the printed booklist for approval.',
-                  )
-                }
+                onPress={() => {
+                  setError(null);
+                  setSaved(null);
+                  setBusy('mark_pending_school_approval');
+                  void (async () => {
+                    try {
+                      const requestId = newRequestId();
+                      await enqueueReplace(
+                        'mark_pending_school_approval',
+                        { p_job_id: jobId, p_client_request_id: requestId },
+                        requestId,
+                      );
+                      await flushQueue();
+                      setSaved('Recorded — the school now has the printed booklist for approval.');
+                      await detail.refresh();
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Could not save that.');
+                    } finally {
+                      setBusy(null);
+                    }
+                  })();
+                }}
               />
             ) : null}
           </Card>
         </>
       ) : null}
 
-      {canConfirmCopies ? (
+      {formatted && stage !== 'declined' && stage !== 'cancelled' && stage !== 'completed' ? (
         <>
           <SectionLabel>
             {job.copies_requested === null ? 'How many copies?' : 'Change the copy count'}
@@ -455,25 +435,45 @@ export default function SchoolJob() {
                   setError('Enter how many copies the school needs (at least 1).');
                   return;
                 }
-                void queue(
-                  'confirm_copies',
-                  {
-                    p_job_id: jobId,
-                    p_copies_requested: requested,
-                    p_client_request_id: newRequestId(),
-                    p_school_acknowledged_by: acknowledgedBy.trim() || null,
-                    p_notes: copiesNotes.trim() || null,
-                  },
-                  newRequestId(),
-                  `Recorded — ${requested} for the school plus 1 stamped copy, so ${requested + 1} in total.`,
-                );
+                setError(null);
+                setSaved(null);
+                setBusy('confirm_copies');
+                void (async () => {
+                  try {
+                    const requestId = newRequestId();
+                    await enqueueReplace(
+                      'confirm_copies',
+                      {
+                        p_job_id: jobId,
+                        p_copies_requested: requested,
+                        p_client_request_id: requestId,
+                        p_school_acknowledged_by: acknowledgedBy.trim() || null,
+                        p_notes: copiesNotes.trim() || null,
+                      },
+                      requestId,
+                    );
+                    await flushQueue();
+                    setSaved(
+                      `Recorded — ${requested} for the school plus 1 stamped copy, so ${requested + 1} in total.`,
+                    );
+                    await detail.refresh();
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Could not save that.');
+                  } finally {
+                    setBusy(null);
+                  }
+                })();
               }}
             />
           </Card>
         </>
       ) : null}
 
-      {canUploadStamped ? (
+      {job.copies_requested !== null &&
+      !stamped &&
+      stage !== 'declined' &&
+      stage !== 'cancelled' &&
+      stage !== 'completed' ? (
         <>
           <SectionLabel>Stamped +1 copy</SectionLabel>
           <Card className="mb-3">

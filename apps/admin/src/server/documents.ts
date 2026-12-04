@@ -1,7 +1,9 @@
 import 'server-only';
-import { serviceSupabase, type FazooClient } from '@fazoo/database';
+import { BUCKET_BOOKLIST_DOCUMENTS } from '@fazoo/config';
+import { type FazooClient } from '@fazoo/database';
 import { inspectPreparedDocument } from '@/lib/document-upload';
-const BOOKLIST_BUCKET = 'booklist-documents';
+import { deleteObject, signDownloadUrl, uploadObject } from '@/server/storage';
+const BOOKLIST_BUCKET = BUCKET_BOOKLIST_DOCUMENTS;
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 /**
@@ -40,16 +42,16 @@ export async function signedDocumentUrl(
   downloadName?: string,
   bucket: string = BOOKLIST_BUCKET,
 ): Promise<string> {
-  const db = serviceSupabase();
-  const { data, error } = await db.storage
-    .from(bucket)
-    .createSignedUrl(storagePath, SIGNED_URL_TTL_SECONDS, {
-      download: downloadName ?? true,
+  try {
+    return await signDownloadUrl(bucket, storagePath, {
+      expiresInSeconds: SIGNED_URL_TTL_SECONDS,
+      downloadFileName: downloadName ?? null,
     });
-  if (error || !data?.signedUrl) {
-    throw new Error(`Could not create a download link: ${error?.message ?? 'unknown error'}`);
+  } catch (error) {
+    throw new Error(
+      `Could not create a download link: ${error instanceof Error ? error.message : 'unknown error'}`,
+    );
   }
-  return data.signedUrl;
 }
 
 export interface StoreDocumentInput {
@@ -77,15 +79,14 @@ export async function storeJobDocument({
   const { extension, mimeType } = inspectPreparedDocument(file.name, file.type, bytes);
   const storagePath = `${organizationId}/documents/${jobId}/${slug}-${Date.now()}.${extension}`;
 
-  const db = serviceSupabase();
-  const { error } = await db.storage
-    .from(BOOKLIST_BUCKET)
-    .upload(storagePath, Buffer.from(bytes), {
+  try {
+    await uploadObject(BOOKLIST_BUCKET, storagePath, bytes, {
       contentType: mimeType,
       upsert: false,
     });
-
-  if (error) throw new Error(`Upload failed: ${error.message}`);
+  } catch (error) {
+    throw new Error(`Upload failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+  }
   return { storagePath, sizeBytes: file.size };
 }
 
@@ -98,8 +99,6 @@ export async function publishFormattedDocument(params: {
   isPerGrade?: boolean | null;
   note?: string | null;
 }): Promise<{ documentId: string; storagePath: string }> {
-  const service = serviceSupabase();
-
   // Read the job and publish through the request-scoped client. The RPC uses
   // auth.uid() to authorize the admin, so calling it with the service-role
   // client would have no user identity and fail with "Not signed in".
@@ -130,7 +129,7 @@ export async function publishFormattedDocument(params: {
   });
 
   if (error) {
-    await service.storage.from(BOOKLIST_BUCKET).remove([storagePath]);
+    await deleteObject(BOOKLIST_BUCKET, storagePath).catch(() => undefined);
     throw new Error(error.message);
   }
 

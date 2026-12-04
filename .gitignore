@@ -21,6 +21,7 @@ web-build/
 # Supabase local state
 supabase/.branches/
 supabase/.temp/
+supabase/.local/
 
 # Testing
 coverage/
@@ -53,6 +54,9 @@ scripts/.geocode-cache.json
 
 # Pre-migration database backups (full school master list + operational rows)
 .backup-*/
+
+# Local storage-migration reports and manifests (they list object keys)
+.storage-migration/
 
 # Expo build outputs (too large for GitHub; rebuild via EAS)
 artifacts/

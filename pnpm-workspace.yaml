@@ -34,6 +34,8 @@ minimumReleaseAgeExclude:
   - expo-structured-headers@57.0.1
   - expo-updates-interface@57.0.2
   - expo-updates@57.0.22
+  - '@aws-sdk/client-s3@3.1184.0'
+  - '@aws-sdk/s3-request-presigner@3.1184.0'
 
 overrides:
   'sharp@<0.35.5': '0.35.5'
@@ -44,7 +46,7 @@ overrides:
   'brace-expansion@>=1.0.0 <2.0.0': '1.1.21'
   'brace-expansion@>=2.0.0 <3.0.0': '2.1.7'
   'brace-expansion@>=3.0.0 <4.0.0': '3.0.9'
-  'next@<16.4.1': '16.4.1'
+  'next@<16.4.6': '16.4.6'
 
 patchedDependencies:
   node-forge@1.4.0: patches/node-forge@1.4.0.patch

@@ -1,9 +1,10 @@
 import { Image, View } from 'react-native';
-
-const SITE_URL = (process.env.EXPO_PUBLIC_SITE_URL ?? 'https://fazoo-rpp2.vercel.app').replace(/\/$/, '');
+import { ADMIN_SITE_URL } from '../lib/site-url';
 
 function logoUri(path: string): string {
-  return /^https?:\/\//.test(path) ? path : `${SITE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+  return /^https?:\/\//.test(path)
+    ? path
+    : `${ADMIN_SITE_URL}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
 export function BrandLogo({

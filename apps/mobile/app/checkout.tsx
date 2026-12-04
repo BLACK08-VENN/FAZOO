@@ -6,6 +6,7 @@ import { stockCountEntrySchema } from '@fazoo/validation';
 import { getFix, type Fix } from '@/lib/location';
 import { capturePhoto, persistPhoto, photoPath, type CapturedPhoto } from '@/lib/photos';
 import { supabase } from '@/lib/supabase';
+import { withTimeout } from '@/lib/network';
 import { enqueue, newRequestId, type QueuedAttachment } from '@/lib/offline/db';
 import { flushQueue } from '@/lib/offline/sync';
 import { PrimaryButton } from '@/components/primary-button';
@@ -29,8 +30,8 @@ export default function Checkout() {
     let active = true;
     void (async () => {
       if (selected) return;
-      const { data } = await supabase.rpc('ba_today');
-      const today = (data as unknown as BaTodayResult | null) ?? (await readCachedToday());
+      const remote = await withTimeout(supabase.rpc('ba_today'));
+      const today = (remote?.data as unknown as BaTodayResult | null) ?? (await readCachedToday());
       const match = today?.assignments.find((item) => item.assignment.id === assignmentParam) ?? today?.assignments[0];
       if (active) {
         setSelected(match ?? null);
@@ -53,7 +54,7 @@ export default function Checkout() {
 
   async function snap(slot: 'stock' | 'selfie') {
     try {
-      const photo = await capturePhoto(false);
+      const photo = await capturePhoto(false, 'attendance');
       if (!photo) return;
       if (slot === 'stock') setStock(photo);
       else setSelfie(photo);
@@ -96,9 +97,8 @@ export default function Checkout() {
       }
 
       const fix: Fix = await getFix();
-      const { data: remoteProfile } = await supabase.from('profiles').select('id, organization_id').single();
-      const cachedProfile = remoteProfile ? null : await readCachedProfile();
-      const me = remoteProfile ?? cachedProfile;
+      const profile = await withTimeout(supabase.from('profiles').select('id, organization_id').single());
+      const me = profile?.data ?? (await readCachedProfile());
       if (!me) throw new Error('Your profile could not be loaded. Sign in again and retry.');
       const selfiePath = photoPath(me.organization_id, me.id, requestId, 'selfie');
       const localSelfie = await persistPhoto(selfie, requestId, 'selfie');
