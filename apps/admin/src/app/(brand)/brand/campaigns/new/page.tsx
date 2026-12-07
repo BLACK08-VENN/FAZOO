@@ -12,8 +12,10 @@ export default async function NewCampaignRequestPage({
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
-  const { profile } = await requireClient();
+  const { profile, brand } = await requireClient();
   if (profile.role !== 'client') redirect('/brand');
+  // A school-programme client cannot request a retail campaign.
+  if (brand.kind === 'schools') redirect('/brand/schools');
 
   const params = await searchParams;
   const requestId = randomUUID();

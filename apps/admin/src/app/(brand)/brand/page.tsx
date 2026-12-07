@@ -2,11 +2,13 @@ import { MaintenanceDashboard } from '@/components/maintenance/dashboard';
 import Link from 'next/link';
 import { requireClient, type ClientBrand, type ClientProfile } from '@/lib/client-auth';
 import type { FazooClient } from '@fazoo/database';
+import { signDownloadUrl } from '@/server/storage';
 import { PageHeader, StatCard } from '@/components/page';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { TrendsChart, type TrendPoint } from '../../(portal)/overview/trends-chart';
 import { SchoolBooklistWorkflow } from './logs/school-booklist-workflow';
+import { SchoolProgrammeOverview } from './schools-overview';
 import {
   AttendanceBar,
   RankedBars,
@@ -44,6 +46,12 @@ export default async function BrandOverviewPage() {
 
   if (profile.role === 'brand_ambassador') {
     return <BrandAmbassadorOverview brand={brand} profile={profile} />;
+  }
+
+  // A school-programme client (Veda) has no retail campaigns: it gets an
+  // outcomes dashboard built from its own school booklist pipeline.
+  if (brand.kind === 'schools') {
+    return <SchoolProgrammeOverview client={client} brand={brand} />;
   }
 
   const [campaigns, allLogs] = await Promise.all([
@@ -472,10 +480,12 @@ async function WorkProfile({
 }) {
   let photoSrc: string | null = null;
   if (profile.profile_photo_path) {
-    const { data } = await client.storage
-      .from('profile-photos')
-      .createSignedUrl(profile.profile_photo_path, 300);
-    photoSrc = data?.signedUrl ?? null;
+    photoSrc = await signDownloadUrl(
+      'profile-photos',
+      profile.profile_photo_path,
+      { expiresInSeconds: 300 },
+      client,
+    ).catch(() => null);
   }
 
   const initials = (profile.full_name || 'BA')
