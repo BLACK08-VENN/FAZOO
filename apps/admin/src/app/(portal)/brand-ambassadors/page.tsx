@@ -7,17 +7,24 @@ import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { EmptyRow, Table, TableWrap, Td, Th } from '@/components/ui/table';
 import { AddBaForm } from './add-ba-form';
+import { AddClientForm } from './add-client-form';
 
 export default async function BrandAmbassadorsPage() {
   const { client, profile } = await requireStaff();
   const elevated = isElevated(profile.role);
 
-  const [{ data: bas, error: basError }, { data: pendingRaw }, { data: regionRows }] =
+  const [{ data: bas, error: basError }, { data: clients }, { data: pendingRaw }, { data: regionRows }] =
     await Promise.all([
       client
         .from('profiles')
         .select('id, full_name, phone, role, account_status, organization_id')
         .eq('role', 'brand_ambassador')
+        .eq('organization_id', profile.organization_id)
+        .order('full_name'),
+      client
+        .from('profiles')
+        .select('id, full_name, phone, role, account_status, organization_id')
+        .eq('role', 'client')
         .eq('organization_id', profile.organization_id)
         .order('full_name'),
       client.rpc('admin_list_pending_memberships'),
@@ -39,12 +46,15 @@ export default async function BrandAmbassadorsPage() {
 
   return (
     <>
-      <PageHeader title="Brand Ambassadors" description="Approvals, status and history." />
+      <PageHeader
+        title="Brand Ambassadors & clients"
+        description="Approve BAs and client stakeholders, manage status, and provision accounts."
+      />
 
       <Card className="mb-6">
         <CardHeader
           title="Pending registration queue"
-          description="New BAs wait here until an administrator approves them, per brand."
+          description="New BAs and client stakeholders wait here until an administrator approves them, per brand."
         />
         <CardBody className="p-0">
           <TableWrap className="rounded-none border-0">
@@ -54,19 +64,25 @@ export default async function BrandAmbassadorsPage() {
                   <Th>Name</Th>
                   <Th>Mobile</Th>
                   <Th>Brand</Th>
+                  <Th>Role</Th>
                   <Th>Status</Th>
                   {elevated ? <Th className="text-right">Actions</Th> : null}
                 </tr>
               </thead>
               <tbody>
                 {pending.length === 0 ? (
-                  <EmptyRow colSpan={5}>No pending registrations.</EmptyRow>
+                  <EmptyRow colSpan={6}>No pending registrations.</EmptyRow>
                 ) : (
                   pending.map((p) => (
                     <tr key={p.membership_id}>
                       <Td className="font-medium">{p.full_name}</Td>
                       <Td>{p.phone}</Td>
                       <Td>{p.brand_name}</Td>
+                      <Td>
+                        <Badge tone="neutral">
+                          {p.role === 'client' ? 'Client' : 'BA'}
+                        </Badge>
+                      </Td>
                       <Td>
                         <Badge tone={attendanceTone(p.account_status)}>
                           {p.account_status}
@@ -75,10 +91,36 @@ export default async function BrandAmbassadorsPage() {
                       {elevated ? (
                         <Td>
                           <div className="flex justify-end gap-2">
-                            <ApproveButtons profileId={p.user_id} regions={regions} />
+                             <ApproveButtons profileId={p.user_id} regions={regions} role={p.role} />
                           </div>
                         </Td>
                       ) : null}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </Table>
+          </TableWrap>
+        </CardBody>
+      </Card>
+
+      <Card className="mb-6">
+        <CardHeader title="Client representatives" description="Approved brand stakeholders with dashboard access." />
+        <CardBody className="p-0">
+          <TableWrap className="rounded-none border-0">
+            <Table>
+              <thead>
+                <tr><Th>Name</Th><Th>Mobile</Th><Th>Status</Th></tr>
+              </thead>
+              <tbody>
+                {(clients ?? []).length === 0 ? (
+                  <EmptyRow colSpan={3}>No client representatives yet.</EmptyRow>
+                ) : (
+                  (clients ?? []).map((c) => (
+                    <tr key={c.id}>
+                      <Td className="font-medium">{c.full_name}</Td>
+                      <Td>{c.phone}</Td>
+                      <Td><Badge tone={attendanceTone(c.account_status)}>{c.account_status}</Badge></Td>
                     </tr>
                   ))
                 )}
@@ -121,8 +163,9 @@ export default async function BrandAmbassadorsPage() {
       </TableWrap>
 
       {elevated ? (
-        <div className="mt-8">
+        <div className="mt-8 grid gap-6 lg:grid-cols-2">
           <AddBaForm />
+          <AddClientForm />
         </div>
       ) : null}
     </>
@@ -135,6 +178,7 @@ interface PendingMembership {
   full_name: string;
   phone: string;
   brand_name: string;
+  role: string;
   account_status: string;
 }
 
@@ -142,13 +186,7 @@ interface RegionOption {
   region: string;
 }
 
-function ApproveButtons({
-  profileId,
-  regions,
-}: {
-  profileId: string;
-  regions: RegionOption[];
-}) {
+function ApproveButtons({ profileId, regions, role }: { profileId: string; regions: RegionOption[]; role: string }) {
   async function act(formData: FormData) {
     'use server';
     const action = String(formData.get('action'));
@@ -176,7 +214,7 @@ function ApproveButtons({
       <form action={act}>
         <input type="hidden" name="profile_id" value={profileId} />
         <input type="hidden" name="action" value="approve" />
-        {regions.length > 0 ? (
+        {role !== 'client' && regions.length > 0 ? (
           <select
             name="region"
             className="mr-2 rounded-lg border border-ink/10 bg-white px-2 py-1 text-xs"
