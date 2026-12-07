@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { serverSupabase, type FazooClient } from '@fazoo/database';
-import type { AppRole } from '@fazoo/types';
+import type { AppRole, OrganizationKind } from '@fazoo/types';
 
 export type ClientProfile = {
   id: string;
@@ -16,6 +16,11 @@ export type ClientBrand = {
   name: string;
   slug: string;
   logo_url: string | null;
+  /**
+   * Which programme the organisation runs. 'schools' tenants (the school
+   * booklist programme) have no retail campaigns and get their own dashboard.
+   */
+  kind: OrganizationKind;
 };
 
 /**
@@ -52,7 +57,7 @@ export async function requireClient(): Promise<{
 
   const { data: brand } = await supabase
     .from('organizations')
-    .select('name, slug, logo_url')
+    .select('name, slug, logo_url, kind')
     .eq('id', profile.organization_id)
     .single();
 
@@ -61,6 +66,24 @@ export async function requireClient(): Promise<{
   return {
     client: supabase,
     profile: profile as ClientProfile,
-    brand: brand as ClientBrand,
+    brand: {
+      ...(brand as Omit<ClientBrand, 'kind'>),
+      kind: brand.kind === 'schools' ? 'schools' : 'retail',
+    },
   };
+}
+
+/**
+ * Resolve a signed-in client stakeholder of a school-programme organisation.
+ * Retail clients and brand ambassadors have no school pipeline, so they are
+ * sent back to their own overview instead of seeing an empty one.
+ */
+export async function requireSchoolProgrammeClient(): Promise<{
+  client: FazooClient;
+  profile: ClientProfile;
+  brand: ClientBrand;
+}> {
+  const session = await requireClient();
+  if (session.profile.role !== 'client' || session.brand.kind !== 'schools') redirect('/brand');
+  return session;
 }

@@ -10,6 +10,7 @@ import {
   FilePlus2,
   LogOut,
   Plus,
+  School,
   Store,
 } from 'lucide-react';
 import { requireClient } from '@/lib/client-auth';
@@ -25,11 +26,18 @@ const NAV = [
   { href: '/brand/leave', label: 'Apply for Leave', icon: CalendarOff },
 ] as const;
 
+/**
+ * School-programme clients have no campaigns, stores or logs. Their workspace
+ * is the outcomes overview plus the full list of schools they have engaged.
+ */
+const SCHOOL_PIPELINE = { href: '/brand/schools', label: 'Schools', icon: School };
+
 const ROLE_LABEL = { client: 'Client', brand_ambassador: 'Brand Ambassador' } as const;
 
 export default async function BrandLayout({ children }: { children: React.ReactNode }) {
   const { profile, brand } = await requireClient();
   const roleLabel = ROLE_LABEL[profile.role as keyof typeof ROLE_LABEL] ?? 'Brand workspace';
+  const isSchoolProgramme = profile.role === 'client' && brand.kind === 'schools';
   const nav = NAV.filter(
     (item) =>
       item.href !== '/brand/partners' ||
@@ -40,8 +48,11 @@ export default async function BrandLayout({ children }: { children: React.ReactN
         item.href === '/brand/logs' ||
         item.href === '/brand/partners' ||
         item.href === '/brand/leave'
-      : item.href !== '/brand/logs' && item.href !== '/brand/leave',
+      : isSchoolProgramme
+        ? item.href === '/brand'
+        : item.href !== '/brand/logs' && item.href !== '/brand/leave',
   );
+  const entries = isSchoolProgramme ? [...nav, SCHOOL_PIPELINE] : nav;
 
   return (
     <div className="fazoo-shell flex min-h-screen">
@@ -71,7 +82,7 @@ export default async function BrandLayout({ children }: { children: React.ReactN
         <MaintenanceEntry />
         <p className="fazoo-nav-caption">Workspace</p>
         <nav aria-label="Brand navigation" className="flex-1 space-y-1">
-          {nav.map(({ href, label, icon: Icon }) => (
+          {entries.map(({ href, label, icon: Icon }) => (
             <WorkspaceLink key={href} href={href}>
               <Icon size={16} aria-hidden="true" />
               {label}
@@ -114,7 +125,7 @@ export default async function BrandLayout({ children }: { children: React.ReactN
           role="navigation"
         >
           <MaintenanceEntry />
-          {nav.map(({ href, label }) => (
+          {entries.map(({ href, label }) => (
             <WorkspaceLink key={href} href={href} className="shrink-0 whitespace-nowrap">
               {label}
             </WorkspaceLink>

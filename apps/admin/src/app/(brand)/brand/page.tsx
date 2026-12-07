@@ -8,6 +8,7 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { TrendsChart, type TrendPoint } from '../../(portal)/overview/trends-chart';
 import { SchoolBooklistWorkflow } from './logs/school-booklist-workflow';
+import { SchoolProgrammeOverview } from './schools-overview';
 import {
   AttendanceBar,
   RankedBars,
@@ -45,6 +46,12 @@ export default async function BrandOverviewPage() {
 
   if (profile.role === 'brand_ambassador') {
     return <BrandAmbassadorOverview brand={brand} profile={profile} />;
+  }
+
+  // A school-programme client (Veda) has no retail campaigns: it gets an
+  // outcomes dashboard built from its own school booklist pipeline.
+  if (brand.kind === 'schools') {
+    return <SchoolProgrammeOverview client={client} brand={brand} />;
   }
 
   const [campaigns, allLogs] = await Promise.all([

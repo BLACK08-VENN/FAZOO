@@ -35,8 +35,10 @@ export default async function BrandCampaignsPage({
 }: {
   searchParams: Promise<{ status?: string; requested?: string }>;
 }) {
-  const { client, profile } = await requireClient();
+  const { client, profile, brand } = await requireClient();
   if (profile.role === 'brand_ambassador') redirect('/brand');
+  // School-programme clients have no retail campaigns to analyse.
+  if (brand.kind === 'schools') redirect('/brand/schools');
   const params = await searchParams;
   const status = isStatus(params.status) ? params.status : null;
 
