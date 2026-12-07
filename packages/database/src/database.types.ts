@@ -1649,6 +1649,50 @@ export type Database = {
           },
         ]
       }
+      veda_grade_learners: {
+        Row: {
+          created_at: string
+          grade: string
+          id: string
+          learners: number
+          organization_id: string
+          region: string
+          school_name: string
+          source_file: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          grade: string
+          id?: string
+          learners: number
+          organization_id: string
+          region: string
+          school_name: string
+          source_file?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          grade?: string
+          id?: string
+          learners?: number
+          organization_id?: string
+          region?: string
+          school_name?: string
+          source_file?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veda_grade_learners_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      },
       veda_product_matrix: {
         Row: {
           created_at: string
@@ -1778,6 +1822,40 @@ export type Database = {
       }
     }
     Views: {
+      veda_learner_grade_totals: {
+        Row: {
+          grade: string | null
+          learners: number | null
+          organization_id: string | null
+          schools: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veda_grade_learners_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      },
+      veda_learner_region_totals: {
+        Row: {
+          learners: number | null
+          organization_id: string | null
+          region: string | null
+          schools: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veda_grade_learners_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      },
       veda_product_region_totals: {
         Row: {
           entries: number | null

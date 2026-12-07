@@ -12,6 +12,7 @@ import {
   parseMatrixFilters,
   sharePercent,
   titleCaseRegion,
+  unitsPerLearner,
 } from '@/server/product-matrix';
 
 type SearchParams = {
@@ -58,6 +59,11 @@ export default async function SchoolProductsPage({
     loadMatrixSummary(client),
     loadMatrixRows(client, filters, page),
   ]);
+  const learnersInShownGrades = summary.grades.reduce(
+    (sum, grade) => sum + (summary.learnersByGrade[grade.grade] ?? 0),
+    0,
+  );
+  const otherGradeLearners = Math.max(0, summary.totalLearners - learnersInShownGrades);
 
   return (
     <>
@@ -70,12 +76,13 @@ export default async function SchoolProductsPage({
         </Link>
       </PageHeader>
 
-      <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         {[
           { label: 'Captured units', value: formatUnits(summary.totalUnits) },
+          { label: 'Learners', value: formatUnits(summary.totalLearners) },
+          { label: 'Units / learner', value: String(unitsPerLearner(summary.totalUnits, summary.totalLearners)) },
           { label: 'Counties', value: String(summary.regions.length) },
           { label: 'Schools', value: formatUnits(summary.schoolCount) },
-          { label: 'Products', value: String(summary.products.length) },
         ].map((metric) => (
           <div key={metric.label} className={METRIC}>
             <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
@@ -100,6 +107,7 @@ export default async function SchoolProductsPage({
                   <tr>
                     <Th>County</Th>
                     <Th className="text-right">Schools</Th>
+                    <Th className="text-right">Learners</Th>
                     <Th className="text-right">Units</Th>
                     <Th className="text-right">Share</Th>
                   </tr>
@@ -109,6 +117,9 @@ export default async function SchoolProductsPage({
                     <tr key={region.region} className="hover:bg-lavender/60">
                       <Td className="font-medium">{titleCaseRegion(region.region)}</Td>
                       <Td className="text-right tabular-nums">{formatUnits(region.schools)}</Td>
+                      <Td className="text-right tabular-nums">
+                        {formatUnits(summary.learnersByRegion[region.region] ?? 0)}
+                      </Td>
                       <Td className="text-right tabular-nums">{formatUnits(region.units)}</Td>
                       <Td>
                         <ShareBar units={region.units} total={summary.totalUnits} />
@@ -124,7 +135,7 @@ export default async function SchoolProductsPage({
         <Card>
           <CardHeader
             title="By product"
-            description="All 45 school products, largest captured volume first."
+            description={`All ${summary.products.length} school products, largest captured volume first.`}
           />
           <CardBody className="p-0">
             <div className="max-h-[26rem] overflow-auto">
@@ -167,9 +178,19 @@ export default async function SchoolProductsPage({
                 className="rounded-lg border border-ink/10 bg-lavender/40 px-3 py-1.5 text-sm"
               >
                 <span className="font-semibold text-ink">{grade.grade}</span>
-                <span className="ml-2 tabular-nums text-muted">{formatUnits(grade.units)}</span>
+                <span className="ml-2 tabular-nums text-muted">
+                  {formatUnits(grade.units)} units · {formatUnits(summary.learnersByGrade[grade.grade] ?? 0)} learners
+                </span>
               </li>
             ))}
+            {otherGradeLearners > 0 ? (
+              <li className="rounded-lg border border-ink/10 bg-lavender/40 px-3 py-1.5 text-sm">
+                <span className="font-semibold text-ink">Other grades</span>
+                <span className="ml-2 tabular-nums text-muted">
+                  {formatUnits(otherGradeLearners)} learners
+                </span>
+              </li>
+            ) : null}
           </ul>
         </CardBody>
       </Card>

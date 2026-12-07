@@ -58,5 +58,8 @@ scripts/.geocode-cache.json
 # Local storage-migration reports and manifests (they list object keys)
 .storage-migration/
 
+# Client data workbooks, exports and compiled analyses (keep locally only)
+migration/
+
 # Expo build outputs (too large for GitHub; rebuild via EAS)
 artifacts/

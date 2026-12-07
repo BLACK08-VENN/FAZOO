@@ -35,6 +35,9 @@ export type MatrixSummary = {
   grades: GradeTotal[];
   schoolCount: number;
   totalUnits: number;
+  totalLearners: number;
+  learnersByRegion: Record<string, number>;
+  learnersByGrade: Record<string, number>;
 };
 
 /** Regions are stored uppercase (ELDORET); render them as Eldoret. */
@@ -53,6 +56,12 @@ export function formatUnits(value: number): string {
 export function sharePercent(units: number, total: number): number {
   if (!total) return 0;
   return Math.round((units / total) * 1000) / 10;
+}
+
+/** Captured units per enrolled learner, to one decimal place. */
+export function unitsPerLearner(units: number, learners: number): number {
+  if (!learners) return 0;
+  return Math.round((units / learners) * 10) / 10;
 }
 
 export function parseMatrixFilters(params: Record<string, string | undefined>): MatrixFilters {
@@ -86,22 +95,32 @@ export function matrixHref(
 }
 
 export async function loadMatrixSummary(client: FazooClient): Promise<MatrixSummary> {
-  const [regionResult, productResult, gradeResult, schoolResult] = await Promise.all([
-    client
-      .from('veda_product_region_totals')
-      .select('region, schools, units, entries')
-      .order('units', { ascending: false }),
-    client
-      .from('veda_product_totals')
-      .select('product_name, schools, units')
-      .order('units', { ascending: false }),
-    client
-      .from('veda_product_grade_totals')
-      .select('grade, schools, units')
-      .order('units', { ascending: false }),
-    client.from('veda_product_school_totals').select('school_name', { count: 'exact', head: true }),
-  ]);
-  for (const result of [regionResult, productResult, gradeResult, schoolResult]) {
+  const [regionResult, productResult, gradeResult, schoolResult, learnerRegionResult, learnerGradeResult] =
+    await Promise.all([
+      client
+        .from('veda_product_region_totals')
+        .select('region, schools, units, entries')
+        .order('units', { ascending: false }),
+      client
+        .from('veda_product_totals')
+        .select('product_name, schools, units')
+        .order('units', { ascending: false }),
+      client
+        .from('veda_product_grade_totals')
+        .select('grade, schools, units')
+        .order('units', { ascending: false }),
+      client.from('veda_product_school_totals').select('school_name', { count: 'exact', head: true }),
+      client.from('veda_learner_region_totals').select('region, learners'),
+      client.from('veda_learner_grade_totals').select('grade, learners'),
+    ]);
+  for (const result of [
+    regionResult,
+    productResult,
+    gradeResult,
+    schoolResult,
+    learnerRegionResult,
+    learnerGradeResult,
+  ]) {
     if (result.error) throw new Error(`Product matrix could not load: ${result.error.message}`);
   }
 
@@ -122,12 +141,25 @@ export async function loadMatrixSummary(client: FazooClient): Promise<MatrixSumm
     units: Number(row.units ?? 0),
   }));
 
+  const learnersByRegion: Record<string, number> = {};
+  for (const row of learnerRegionResult.data ?? []) {
+    if (row.region) learnersByRegion[row.region] = Number(row.learners ?? 0);
+  }
+  const learnersByGrade: Record<string, number> = {};
+  for (const row of learnerGradeResult.data ?? []) {
+    if (row.grade) learnersByGrade[row.grade] = Number(row.learners ?? 0);
+  }
+  const totalLearners = Object.values(learnersByRegion).reduce((sum, value) => sum + value, 0);
+
   return {
     regions,
     products,
     grades,
     schoolCount: schoolResult.count ?? 0,
     totalUnits: regions.reduce((sum, region) => sum + region.units, 0),
+    totalLearners,
+    learnersByRegion,
+    learnersByGrade,
   };
 }
 
