@@ -5,7 +5,7 @@ const isProduction = process.env.NODE_ENV === 'production';
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  transpilePackages: ['@fazoo/config', '@fazoo/database', '@fazoo/types', '@fazoo/ui', '@fazoo/validation'],
+  transpilePackages: ['@fazoo/config', '@fazoo/database', '@fazoo/storage', '@fazoo/types', '@fazoo/ui', '@fazoo/validation'],
   async headers() {
     return [
       {
