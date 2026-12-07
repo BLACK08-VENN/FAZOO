@@ -15,6 +15,7 @@
   "dependencies": {
     "@fazoo/config": "workspace:*",
     "@fazoo/database": "workspace:*",
+    "@fazoo/storage": "workspace:*",
     "@fazoo/types": "workspace:*",
     "@fazoo/ui": "workspace:*",
     "@fazoo/validation": "workspace:*",
