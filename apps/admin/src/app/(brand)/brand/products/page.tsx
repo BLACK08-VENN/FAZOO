@@ -12,7 +12,6 @@ import {
   parseMatrixFilters,
   sharePercent,
   titleCaseRegion,
-  unitsPerLearner,
 } from '@/server/product-matrix';
 
 type SearchParams = {
@@ -76,11 +75,10 @@ export default async function SchoolProductsPage({
         </Link>
       </PageHeader>
 
-      <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[
           { label: 'Captured units', value: formatUnits(summary.totalUnits) },
           { label: 'Learners', value: formatUnits(summary.totalLearners) },
-          { label: 'Units / learner', value: String(unitsPerLearner(summary.totalUnits, summary.totalLearners)) },
           { label: 'Counties', value: String(summary.regions.length) },
           { label: 'Schools', value: formatUnits(summary.schoolCount) },
         ].map((metric) => (

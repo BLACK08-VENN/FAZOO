@@ -7,7 +7,6 @@ import {
   parseMatrixFilters,
   sharePercent,
   titleCaseRegion,
-  unitsPerLearner,
 } from './product-matrix';
 
 describe('product matrix helpers', () => {
@@ -21,11 +20,6 @@ describe('product matrix helpers', () => {
     expect(sharePercent(50, 200)).toBe(25);
     expect(sharePercent(1, 3)).toBe(33.3);
     expect(sharePercent(10, 0)).toBe(0);
-  });
-
-  it('computes units per learner, guarding empty learner counts', () => {
-    expect(unitsPerLearner(3060301, 155412)).toBe(19.7);
-    expect(unitsPerLearner(100, 0)).toBe(0);
   });
 
   it('parses and trims filters, treating blanks as absent', () => {

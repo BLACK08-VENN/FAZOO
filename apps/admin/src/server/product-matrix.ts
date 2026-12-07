@@ -58,12 +58,6 @@ export function sharePercent(units: number, total: number): number {
   return Math.round((units / total) * 1000) / 10;
 }
 
-/** Captured units per enrolled learner, to one decimal place. */
-export function unitsPerLearner(units: number, learners: number): number {
-  if (!learners) return 0;
-  return Math.round((units / learners) * 10) / 10;
-}
-
 export function parseMatrixFilters(params: Record<string, string | undefined>): MatrixFilters {
   const text = (value: string | undefined) => value?.trim() || null;
   return {
