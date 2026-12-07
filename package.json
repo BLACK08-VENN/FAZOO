@@ -19,6 +19,7 @@
     "db:push": "cd supabase && supabase db push",
     "db:types": "supabase gen types typescript --local > packages/database/src/database.types.ts",
     "migrate:csv": "tsx scripts/migrate-csv.ts",
+    "import:veda-matrix": "tsx scripts/import-veda-product-matrix.ts",
     "storage:verify": "tsx scripts/storage-verify-supabase.ts",
     "storage:migrate": "tsx scripts/storage-migrate.ts",
     "clean": "pnpm -r exec rm -rf node_modules .next .expo dist",

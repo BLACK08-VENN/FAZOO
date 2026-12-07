@@ -1649,6 +1649,53 @@ export type Database = {
           },
         ]
       }
+      veda_product_matrix: {
+        Row: {
+          created_at: string
+          grade: string
+          id: string
+          organization_id: string
+          product_name: string
+          quantity: number
+          region: string
+          school_name: string
+          source_file: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          grade: string
+          id?: string
+          organization_id: string
+          product_name: string
+          quantity: number
+          region: string
+          school_name: string
+          source_file?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          grade?: string
+          id?: string
+          organization_id?: string
+          product_name?: string
+          quantity?: number
+          region?: string
+          school_name?: string
+          source_file?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veda_product_matrix_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      },
       veda_schools: {
         Row: {
           address: string | null
@@ -1731,7 +1778,77 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      veda_product_region_totals: {
+        Row: {
+          entries: number | null
+          organization_id: string | null
+          region: string | null
+          schools: number | null
+          units: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veda_product_matrix_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      },
+      veda_product_school_totals: {
+        Row: {
+          grades: number | null
+          organization_id: string | null
+          products: number | null
+          region: string | null
+          school_name: string | null
+          units: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veda_product_matrix_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      },
+      veda_product_totals: {
+        Row: {
+          organization_id: string | null
+          product_name: string | null
+          schools: number | null
+          units: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veda_product_matrix_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      },
+      veda_product_grade_totals: {
+        Row: {
+          grade: string | null
+          organization_id: string | null
+          schools: number | null
+          units: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veda_product_matrix_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      },
     }
     Functions: {
       notification_inbox: { Args: { p_before?: string | null; p_before_id?: string | null }; Returns: Json }
