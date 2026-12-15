@@ -1,7 +1,8 @@
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import type { StorageBucket } from '@fazoo/config';
-import { supabase } from './supabase';
+import { compressImage, type ImagePurpose } from './image-compression';
+import { uploadToStorage } from './storage';
 
 export interface CapturedPhoto {
   uri: string;
@@ -13,7 +14,10 @@ export interface CapturedPhoto {
 // The native picker compresses the photo before JavaScript reads it.
 const CAMERA_JPEG_QUALITY = 0.45;
 
-export async function capturePhoto(frontFacing = false): Promise<CapturedPhoto | null> {
+export async function capturePhoto(
+  frontFacing = false,
+  purpose: ImagePurpose = 'campaign',
+): Promise<CapturedPhoto | null> {
   const permission = await ImagePicker.requestCameraPermissionsAsync();
   if (!permission.granted) {
     throw new Error('Camera permission is required for photos.');
@@ -29,10 +33,11 @@ export async function capturePhoto(frontFacing = false): Promise<CapturedPhoto |
   if (result.canceled || result.assets.length === 0) return null;
   const asset = result.assets[0];
   if (!asset) return null;
+  const compressed = await compressImage(asset.uri, purpose);
   return {
-    uri: asset.uri,
-    mimeType: asset.mimeType ?? 'image/jpeg',
-    fileSize: asset.fileSize ?? null,
+    uri: compressed.uri,
+    mimeType: compressed.mimeType,
+    fileSize: compressed.fileSize ?? asset.fileSize ?? null,
   };
 }
 
@@ -56,7 +61,7 @@ export async function uploadPhotoWithRetry(
   photo: CapturedPhoto,
   attempts = 3,
 ): Promise<void> {
-  return uploadUriWithRetry(bucket, path, photo.uri, photo.mimeType, attempts);
+  return uploadUriWithRetry(bucket, path, photo.uri, photo.mimeType, attempts, photo.fileSize);
 }
 
 export async function uploadUriWithRetry(
@@ -65,17 +70,12 @@ export async function uploadUriWithRetry(
   uri: string,
   mimeType: string,
   attempts = 3,
+  sizeBytes: number | null = null,
 ): Promise<void> {
   let lastError: unknown;
   for (let i = 0; i < attempts; i += 1) {
     try {
-      const response = await fetch(uri);
-      const blob = await response.blob();
-      const { error } = await supabase.storage.from(bucket).upload(path, blob, {
-        contentType: mimeType,
-        upsert: true,
-      });
-      if (error) throw error;
+      await uploadToStorage(bucket, path, uri, mimeType, { upsert: true, sizeBytes });
       return;
     } catch (err) {
       lastError = err;

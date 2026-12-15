@@ -4,6 +4,7 @@ import { WorkspaceBrand } from '@/components/workspace-brand';
 import Image from 'next/image';
 import {
   BarChart3,
+  BookOpenCheck,
   CalendarOff,
   ClipboardList,
   FilePlus2,
@@ -29,6 +30,11 @@ const NAV = [
  * is the outcomes overview plus the full list of schools they have engaged.
  */
 const SCHOOL_PIPELINE = { href: '/brand/schools', label: 'Schools', icon: School };
+const SCHOOL_ANALYSIS = {
+  href: '/brand/booklist-analysis',
+  label: 'Booklist analysis',
+  icon: BookOpenCheck,
+};
 
 const ROLE_LABEL = { client: 'Client', brand_ambassador: 'Brand Ambassador' } as const;
 
@@ -45,7 +51,7 @@ export default async function BrandLayout({ children }: { children: React.ReactN
         ? item.href === '/brand'
         : item.href !== '/brand/logs' && item.href !== '/brand/leave',
   );
-  const entries = isSchoolProgramme ? [...nav, SCHOOL_PIPELINE] : nav;
+  const entries = isSchoolProgramme ? [...nav, SCHOOL_PIPELINE, SCHOOL_ANALYSIS] : nav;
 
   return (
     <div className="fazoo-shell flex min-h-screen">

@@ -48,7 +48,6 @@ function RetailToday() {
   const { data, loading, error, refresh } = useToday();
   const { profile } = useSessionProfile();
   const [counts, setCounts] = useState({ pending: 0, failed: 0 });
-  const [online, setOnline] = useState<boolean | null>(null);
 
   async function refreshCounts() {
     setCounts(await operationCounts());
@@ -58,7 +57,6 @@ function RetailToday() {
     void refreshCounts();
     const unsubscribeNetInfo = NetInfo.addEventListener((state) => {
       const connected = state.isConnected === true && state.isInternetReachable !== false;
-      setOnline(connected);
       if (connected) void flushQueue().then(refreshCounts);
     });
     const subscription = AppState.addEventListener('change', (state) => {

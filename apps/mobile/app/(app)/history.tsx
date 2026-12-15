@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, RefreshControl, Text, View } from 'react-native';
 import { formatLagosDisplay } from '@fazoo/config';
 import { supabase } from '@/lib/supabase';
+import { getStorageDownloadUrl } from '@/lib/storage';
 import type { Database } from '@fazoo/database/database.types';
 import { Page, ScreenHeader, Card, EmptyState } from '@/components/ui';
 
@@ -92,8 +93,12 @@ function PhotoThumbnails({ photos }: { photos: Photo[] }) {
       for (const photo of photos) {
         if (seen.has(photo.storage_path)) continue;
         seen.add(photo.storage_path);
-        const { data } = await supabase.storage.from('daily-log-photos').createSignedUrl(photo.storage_path, 300);
-        if (active && data) next[photo.storage_path] = data.signedUrl;
+        try {
+          const url = await getStorageDownloadUrl('daily-log-photos', photo.storage_path, 300);
+          if (active) next[photo.storage_path] = url;
+        } catch {
+          // Leave the thumbnail in its loading/fallback state.
+        }
       }
       if (active) setUrls((prev) => ({ ...prev, ...next }));
     }

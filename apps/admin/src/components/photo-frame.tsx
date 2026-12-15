@@ -1,6 +1,7 @@
 import 'server-only';
 import { requireStaff } from '@/lib/auth';
 import { BUCKET_DAILY_LOG_PHOTOS, BUCKET_PROFILE_PHOTOS } from '@fazoo/config';
+import { signDownloadUrl } from '@/server/storage';
 
 const SIGNED_URL_TTL_SECONDS = 300;
 
@@ -44,11 +45,14 @@ export async function PhotoFrame({
   expandable?: boolean;
 }) {
   const { client } = await requireStaff();
-  const { data } = await client.storage
-    .from(inferPhotoBucket(path))
-    .createSignedUrl(path, SIGNED_URL_TTL_SECONDS);
+  const signedUrl = await signDownloadUrl(
+    inferPhotoBucket(path),
+    path,
+    { expiresInSeconds: SIGNED_URL_TTL_SECONDS },
+    client,
+  ).catch(() => null);
 
-  if (!data?.signedUrl) {
+  if (!signedUrl) {
     return (
       <div
         role="img"
@@ -58,10 +62,10 @@ export async function PhotoFrame({
     );
   }
 
-  const image = <img src={data.signedUrl} alt={alt} className={className} loading="lazy" />;
+  const image = <img src={signedUrl} alt={alt} className={className} loading="lazy" />;
 
   return expandable ? (
-    <a href={data.signedUrl} target="_blank" rel="noreferrer noopener" title="Open full size">
+    <a href={signedUrl} target="_blank" rel="noreferrer noopener" title="Open full size">
       {image}
     </a>
   ) : (

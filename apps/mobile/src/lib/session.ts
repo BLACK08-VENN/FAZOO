@@ -75,6 +75,11 @@ export function useSessionProfile() {
 
 export async function signOut(): Promise<void> {
   const { data } = await supabase.auth.getSession();
-  await supabase.auth.signOut();
-  if (data.session?.user.id) await clearUserCache(data.session.user.id);
+  const userId = data.session?.user.id;
+  try {
+    await supabase.auth.signOut({ scope: 'local' });
+  } catch {
+    // Session may already be missing/expired; continue with local cleanup.
+  }
+  if (userId) await clearUserCache(userId);
 }

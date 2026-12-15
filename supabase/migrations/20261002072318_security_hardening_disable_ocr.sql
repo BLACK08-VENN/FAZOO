@@ -56,7 +56,13 @@ REVOKE EXECUTE ON FUNCTION public.ba_my_history(integer) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.ba_record_sale(uuid,integer,uuid,timestamp with time zone,uuid) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.ba_record_visit_outcome(uuid,visit_outcome,uuid,text,text,text,text,text,boolean,text,uuid) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.ba_request_org_membership(uuid,text) FROM PUBLIC, anon;
-REVOKE EXECUTE ON FUNCTION public.ba_save_print_request(uuid,integer,date,uuid,text) FROM PUBLIC, anon;
+DO $$ BEGIN
+  -- This RPC only exists in environments that received the original print
+  -- workflow migration; guard the revoke so a fresh local reset still applies.
+  IF to_regprocedure('public.ba_save_print_request(uuid,integer,date,uuid,text)') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION public.ba_save_print_request(uuid,integer,date,uuid,text) FROM PUBLIC, anon;
+  END IF;
+END $$;
 REVOKE EXECUTE ON FUNCTION public.ba_schedule_booklist_follow_up(uuid,date,text,uuid) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.ba_school_job_detail(uuid) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.ba_school_pipeline(text,booklist_stage,integer) FROM PUBLIC, anon;
@@ -92,7 +98,12 @@ REVOKE EXECUTE ON FUNCTION public.my_memberships() FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.profiles_sync_primary_membership() FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.record_stock_snapshot(uuid,uuid,text,integer,uuid) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.resolve_school_visit(uuid,uuid,profiles) FROM PUBLIC, anon;
-REVOKE EXECUTE ON FUNCTION public.rls_auto_enable() FROM PUBLIC, anon;
+DO $$ BEGIN
+  -- Supabase-created helper; absent in a freshly bootstrapped local database.
+  IF to_regprocedure('public.rls_auto_enable()') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION public.rls_auto_enable() FROM PUBLIC, anon;
+  END IF;
+END $$;
 REVOKE EXECUTE ON FUNCTION public.set_booklist_stage(uuid,booklist_stage,uuid,text) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.supervisor_can_see_campaign(uuid,uuid) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.supervisor_can_see_store(uuid,uuid) FROM PUBLIC, anon;
@@ -115,7 +126,11 @@ REVOKE EXECUTE ON FUNCTION public.guard_profile_update() FROM authenticated;
 REVOKE EXECUTE ON FUNCTION public.handle_new_user() FROM authenticated;
 REVOKE EXECUTE ON FUNCTION public.profiles_sync_primary_membership() FROM authenticated;
 REVOKE EXECUTE ON FUNCTION public.resolve_school_visit(uuid,uuid,profiles) FROM authenticated;
-REVOKE EXECUTE ON FUNCTION public.rls_auto_enable() FROM authenticated;
+DO $$ BEGIN
+  IF to_regprocedure('public.rls_auto_enable()') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION public.rls_auto_enable() FROM authenticated;
+  END IF;
+END $$;
 REVOKE EXECUTE ON FUNCTION public.set_booklist_stage(uuid,booklist_stage,uuid,text) FROM authenticated;
 REVOKE EXECUTE ON FUNCTION public.try_consume_receipt(uuid,text,profiles) FROM authenticated;
 REVOKE EXECUTE ON FUNCTION public.validate_booklist_print_order() FROM authenticated;

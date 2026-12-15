@@ -7,7 +7,11 @@ import { requireStaff } from '@/lib/auth';
 
 export async function signOutAction(): Promise<void> {
   const client = await serverSupabase();
-  await client.auth.signOut({ scope: 'local' });
+  try {
+    await client.auth.signOut({ scope: 'local' });
+  } catch {
+    // Session may already be missing or expired; still send the user to sign-in.
+  }
   redirect('/sign-in');
 }
 

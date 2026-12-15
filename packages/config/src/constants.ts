@@ -16,6 +16,9 @@ export const MAX_GEOFENCE_RADIUS_METRES = 2_000;
 export const GPS_TIMEOUT_MS = 15_000;
 export const GPS_TARGET_ACCURACY_M = 50;
 
+/** How long a screen waits for a fresh server answer before using its cached copy. */
+export const NETWORK_FALLBACK_TIMEOUT_MS = 5_000;
+
 /** Photograph constraints (registration + daily-log photos). */
 export const PHOTO_MAX_BYTES = 8 * 1024 * 1024;
 export const PHOTO_ACCEPTED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;

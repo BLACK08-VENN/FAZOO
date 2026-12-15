@@ -1816,9 +1816,11 @@ export type Database = {
           full_name: string
           membership_id: string
           phone: string
+          role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }[]
       }
+      admin_create_client: { Args: { p_user_id: string }; Returns: Json }
       admin_pipeline_board: {
         Args: {
           p_agency?: Database["public"]["Enums"]["ba_agency"]

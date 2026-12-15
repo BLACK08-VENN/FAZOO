@@ -91,6 +91,11 @@ create table public.brand_ambassador_assignments (
   brand_ambassador_id uuid not null references public.profiles(id) on delete cascade,
   campaign_id         uuid not null references public.campaigns(id),
   store_id            uuid not null references public.stores(id),
+  -- NOTE: This column was originally smallint (single off-day, 0=Sun…6=Sat).
+  -- Migration 00025_multi_off_days_and_assignments.sql changed it to smallint[]
+  -- (array of off-days) to support multiple weekly rest days per assignment.
+  -- The live column type is smallint[] — this initial definition is a historical
+  -- artifact only; the running database reflects 00025, not this line.
   weekly_off_day      smallint not null check (weekly_off_day between 0 and 6), -- 0=Sun…6=Sat
   start_date          date not null,
   end_date            date,

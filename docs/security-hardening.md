@@ -13,3 +13,31 @@ Next.js and vulnerable dependency branches are upgraded with compatibility-prese
 Required owner setting: enable leaked-password protection in Supabase Authentication settings. The connected management tools cannot update Auth configuration. This setting remains unresolved until dashboard access is available; do not label it enabled based on these migrations.
 
 Validation: run pnpm security:check, workspace typechecks/tests, changed-file lint and the admin production build. Database regressions must attempt role escalation and helper execution as authenticated and roll back all changes. After rollout verify HTTP 410 on both conversion endpoints and the OCR asset route, sign-in headers/nonces, and staff AAL1 database rejection.
+
+
+---
+
+## Deferred items and re-enablement checklist
+
+### MFA for staff (AAL2)
+
+Staff authenticator requirement was paused by migration `20261006132510_pause_staff_authenticator_requirement.sql`. Existing enrolled factors are retained. To re-enable:
+
+1. **Database** — Apply a new migration that:
+   - Restores the `aal2` check in `assert_aal2()` (currently stubbed to return `true`).
+   - Re-enables the `require_staff_mfa` trigger or equivalent RPC guard used before the pause.
+   - Removes any `-- PAUSED` guards added in 20261006.
+2. **App guard** — In `apps/admin/src/proxy.ts`, uncomment/restore the AAL level check that redirects staff to `/mfa` when their session is AAL1.
+3. **`/mfa` route** — Remove the `redirect('/overview')` stub from `apps/admin/src/app/mfa/page.tsx` and restore the TOTP enrollment/verification UI.
+4. **Test** — Run `pnpm security:check` and the e2e roles spec (`roles.spec.ts`) which asserts staff cannot access the portal without an enrolled factor.
+5. **Dashboard** — Confirm "Require MFA" is not set to bypass in Supabase Auth settings (this must stay off until the app guard is live, to avoid locking out existing staff).
+
+Do not re-enable the dashboard toggle before the app guard is deployed.
+
+### Leaked-password protection
+
+Enable "Check passwords against known breach datasets" in the Supabase Dashboard under Authentication → Password Settings. This is a one-click dashboard change — no code or migration required. Mark this resolved once confirmed enabled in production.
+
+### OCR and document conversion
+
+OCR and automatic document conversion were permanently removed in migration `20261103130000_remove_ocr.sql`. The `ocr_status`, `ocr_draft` document kind, and all OCR columns have been dropped from the schema. The admin workflow is: BA uploads the original school document → admin downloads it, prepares a corrected Word or PDF manually → admin uploads the formatted document → pipeline continues to school approval. The `/api/booklists/[id]/convert` and `/api/ocr/*` route stubs have been deleted.

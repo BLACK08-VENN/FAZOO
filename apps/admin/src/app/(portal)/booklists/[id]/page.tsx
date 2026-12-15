@@ -22,7 +22,7 @@ import {
 } from '@fazoo/config';
 import { requireStaff, isElevated } from '@/lib/auth';
 import { PageHeader, StatCard } from '@/components/page';
-import { AgencyBadge, OcrBadge, PrintOrderBadge, StageBadge } from '@/components/stage-badge';
+import { AgencyBadge, PrintOrderBadge, StageBadge } from '@/components/stage-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
@@ -32,9 +32,8 @@ import { mapsLink, nairobiDate, nairobiTime, NOT_YET } from '@/lib/format';
 import { PhotoFrame } from '@/components/photo-frame';
 import { DocumentWorkspace } from './document-workspace';
 
-const DOCUMENT_KIND_LABELS: Record<BooklistDocument['kind'], string> = {
+const DOCUMENT_KIND_LABELS: Record<string, string> = {
   raw_upload: 'What the school gave us',
-  ocr_draft: 'Auto-converted draft',
   formatted: 'Formatted Word document',
   printed_proof: 'Printed proof',
   stamped_copy: 'Stamped +1 copy',
@@ -183,7 +182,6 @@ export default async function BooklistJobPage({ params }: { params: Promise<{ id
     new Set(
       [
         job.owner_ba_id,
-        job.converted_by,
         job.copies_confirmed_by,
         job.stage_updated_by,
         ...documents.map((doc) => doc.uploaded_by),
@@ -326,7 +324,6 @@ export default async function BooklistJobPage({ params }: { params: Promise<{ id
 
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <StageBadge stage={job.stage} />
-        <OcrBadge status={job.ocr_status} />
         {job.is_per_grade ? <Badge tone="neutral">Per grade</Badge> : null}
         {stamped ? <Badge tone="success">Stamped +1 copy on file</Badge> : null}
         {job.on_hold_reason ? (
@@ -377,7 +374,6 @@ export default async function BooklistJobPage({ params }: { params: Promise<{ id
           ) : (
             <DocumentWorkspace
               jobId={jobId}
-              ocrStatus={job.ocr_status}
               hasRawDocument={job.raw_document_id !== null}
               formattedPublishedAt={job.formatted_at}
               canAct={canAct}
@@ -757,14 +753,6 @@ export default async function BooklistJobPage({ params }: { params: Promise<{ id
                         <Td className="whitespace-nowrap text-xs">
                           {nairobiTime(doc.created_at)}
                           <p className="text-muted">{nameOf(doc.uploaded_by)}</p>
-                        </Td>
-                        <Td>
-                          <OcrBadge status={doc.ocr_status} />
-                          {doc.ocr_confidence !== null ? (
-                            <p className="mt-1 text-xs text-muted">
-                              Confidence {(doc.ocr_confidence * 100).toFixed(0)}%
-                            </p>
-                          ) : null}
                         </Td>
                         <Td>
                           <a

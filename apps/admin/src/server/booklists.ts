@@ -9,7 +9,6 @@ import type {
   AdminSchoolDossierResult,
   BaAgency,
   BooklistStage,
-  OcrStatus,
 } from '@fazoo/types';
 
 /**
@@ -76,14 +75,14 @@ export async function pipelineBoard(
   );
 }
 
-/** Jobs waiting on the admin: raw upload received, conversion not yet published. */
+/** Jobs waiting on the admin: raw upload received, formatted document not yet published. */
 export async function conversionQueue(
   client: FazooClient,
-  options: { ocrStatus?: OcrStatus | null; limit?: number } = {},
+  options: { limit?: number } = {},
 ): Promise<AdminBooklistQueueResult> {
   return unwrap(
     await call<AdminBooklistQueueResult>(client, 'admin_booklist_queue', {
-      p_ocr_status: options.ocrStatus ?? null,
+      p_ocr_status: null,
       p_limit: options.limit ?? 100,
     }),
     'admin_booklist_queue',

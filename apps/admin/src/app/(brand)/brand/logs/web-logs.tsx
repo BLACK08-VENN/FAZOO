@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { browserSupabase } from '@fazoo/database/browser';
 import type {
   BaPipelineCounts,
@@ -15,6 +15,10 @@ import { AgencyBadge, StageBadge } from '@/components/stage-badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input, Label, Select } from '@/components/ui/input';
+import { describeLocationError, describeLogError, outcomeIsUncertain } from '@/lib/log-errors';
+import { LOG_PHOTO_MAX_BYTES, prepareLogPhoto } from '@/lib/log-photo';
+import { assessGeofence, describeGeofence } from '@/lib/log-geofence';
+import { removeLogPhotos, uploadLogPhoto } from '@/lib/log-upload';
 
 type OrganizationKind = 'retail' | 'schools';
 
@@ -64,7 +68,7 @@ function useLocation() {
         accuracy: Number.isFinite(position.coords.accuracy) ? position.coords.accuracy : null,
       });
     } catch (error) {
-      setLocationError(error instanceof Error ? error.message : 'Could not get your location.');
+      setLocationError(describeLocationError(error));
     } finally {
       setLocating(false);
     }
@@ -73,23 +77,28 @@ function useLocation() {
   return { fix, locating, locationError, locate };
 }
 
+/**
+ * Shrink a photo, send it, and return its storage path. The provider's own
+ * error is rethrown unchanged so the form can explain it. A photo that is
+ * still too large after shrinking is refused before anything is sent.
+ */
 async function uploadEvidence(
   client: ReturnType<typeof browserSupabase>,
   organizationId: string,
   userId: string,
-  requestId: string,
+  uploadId: string,
   slot: string,
   file: File,
 ) {
-  if (file.size > 12 * 1024 * 1024) throw new Error(`${slot} image is too large. Please use an image under 12 MB.`);
-  const safeType = file.type || 'image/jpeg';
-  const extension = safeType.includes('png') ? 'png' : safeType.includes('webp') ? 'webp' : 'jpg';
-  const path = `${organizationId}/${userId}/${requestId}-${slot}.${extension}`;
-  const { error } = await client.storage.from('daily-log-photos').upload(path, file, {
-    contentType: safeType,
-    upsert: false,
-  });
-  if (error) throw new Error(`Could not upload ${slot.replace('-', ' ')}: ${error.message}`);
+  const { file: photo } = await prepareLogPhoto(file);
+  if (photo.size > LOG_PHOTO_MAX_BYTES)
+    throw new Error(
+      `The ${slot.replace('-', ' ')} photo is too large to send. Please take a new photo or choose a smaller one.`,
+    );
+  const contentType = photo.type || 'image/jpeg';
+  const extension = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg';
+  const path = `${organizationId}/${userId}/${uploadId}-${slot}.${extension}`;
+  await uploadLogPhoto({ client, bucket: 'daily-log-photos', path, file: photo, contentType });
   return path;
 }
 
@@ -98,11 +107,14 @@ function LocationCard({
   locating,
   locationError,
   onLocate,
+  distance,
 }: {
   fix: LocationFix | null;
   locating: boolean;
   locationError: string | null;
   onLocate: () => void;
+  /** How far the BA is from the store, when that can be measured. */
+  distance: { text: string; blocked: boolean } | null;
 }) {
   return (
     <Card className="p-4 sm:p-5">
@@ -115,6 +127,11 @@ function LocationCard({
           {fix ? (
             <p className="mt-2 text-xs font-medium text-ink">
               Location captured{fix.accuracy ? ` · accuracy about ${Math.round(fix.accuracy)} m` : ''}
+            </p>
+          ) : null}
+          {distance ? (
+            <p className={`mt-1 text-xs font-medium ${distance.blocked ? 'text-bad' : 'text-ink'}`}>
+              {distance.text}
             </p>
           ) : null}
           {locationError ? <p className="mt-2 text-xs font-medium text-bad">{locationError}</p> : null}
@@ -646,10 +663,35 @@ function RetailLogForm({ organizationId, userId }: Pick<Props, 'organizationId' 
   const [success, setSuccess] = useState<string | null>(null);
   const { fix, locating, locationError, locate } = useLocation();
 
+  // One identity per log. When a failure leaves it unknown whether the server
+  // saved the log, a retry reuses it, so the server recognises the retry
+  // instead of rejecting it as a duplicate — and the photo paths are reused
+  // too, so nothing is stored twice.
+  const attemptRef = useRef<{ logKey: string; requestId: string; uploadId: string } | null>(null);
+
+  function beginAttempt(logKey: string) {
+    if (attemptRef.current?.logKey !== logKey)
+      attemptRef.current = { logKey, requestId: crypto.randomUUID(), uploadId: crypto.randomUUID() };
+    return attemptRef.current;
+  }
+
+  function endAttempt(logKey: string) {
+    if (attemptRef.current?.logKey === logKey) attemptRef.current = null;
+  }
+
+  /** Show a failure in words the BA can act on. Forget the attempt once the
+   *  server has definitely refused the log, so the next try starts cleanly. */
+  function reportFailure(logKey: string, failure: unknown, fallback: string) {
+    const described = describeLogError(failure, fallback);
+    setError(described.message);
+    if (!outcomeIsUncertain(described.kind)) endAttempt(logKey);
+    return described;
+  }
+
   async function load() {
     setLoading(true);
     const { data, error: todayError } = await client.rpc('ba_today');
-    if (todayError) setError(todayError.message);
+    if (todayError) setError(describeLogError(todayError, 'Could not load today’s assignments.').message);
     else {
       const result = data as unknown as BaTodayResult;
       setToday(result);
@@ -668,6 +710,18 @@ function RetailLogForm({ organizationId, userId }: Pick<Props, 'organizationId' 
   const stockRows = selected?.stock ?? [];
   const logOpen = selected?.log?.status === 'open';
   const logCompleted = selected?.log?.status === 'completed';
+
+  // Measured before anything is uploaded, so a BA who is too far away learns
+  // it now rather than after sending two photos over mobile data. Check-in is
+  // always enforced by the server. A checkout outside the zone may be allowed
+  // as "flagged", so there the distance is reported but never blocks.
+  const geofence = assessGeofence(fix, selected?.assignment);
+  const distance = describeGeofence(geofence, selected?.assignment.store_name);
+  const distanceInfo = distance ? { text: distance, blocked: geofence.blocked } : null;
+  const checkoutDistance = describeGeofence(geofence, selected?.assignment.store_name, {
+    enforce: false,
+  });
+  const checkoutDistanceInfo = checkoutDistance ? { text: checkoutDistance, blocked: false } : null;
 
   useEffect(() => {
     if (!selected?.counting) {
@@ -715,14 +769,17 @@ function RetailLogForm({ organizationId, userId }: Pick<Props, 'organizationId' 
     if (!selfie) return setError('Take your morning check-in selfie.');
     const countError = validateCounts(openingCounts, 'opening');
     if (countError) return setError(countError);
+    if (geofence.blocked) return setError(distance ?? 'You are too far from the store to check in.');
 
     setBusy(true);
     setError(null);
     setSuccess(null);
-    const requestId = crypto.randomUUID();
+    const logKey = `checkin:${selected.assignment.id}`;
+    const attempt = beginAttempt(logKey);
     const uploaded: string[] = [];
+    let checkinSaved = false;
     try {
-      const selfiePath = await uploadEvidence(client, organizationId, userId, requestId, 'selfie', selfie);
+      const selfiePath = await uploadEvidence(client, organizationId, userId, attempt.uploadId, 'selfie', selfie);
       uploaded.push(selfiePath);
 
       const { data: checkinData, error: checkinError } = await client.rpc('ba_checkin', {
@@ -733,9 +790,10 @@ function RetailLogForm({ organizationId, userId }: Pick<Props, 'organizationId' 
         p_notes: notes.trim() || undefined,
         p_stock_photo_path: undefined,
         p_uniform_selfie_path: selfiePath,
-        p_client_request_id: requestId,
+        p_client_request_id: attempt.requestId,
       });
-      if (checkinError) throw new Error(checkinError.message);
+      if (checkinError) throw checkinError;
+      checkinSaved = true;
 
       const dailyLogId = (checkinData as unknown as { daily_log_id?: string } | null)?.daily_log_id;
       for (const sku of stockRows) {
@@ -750,11 +808,15 @@ function RetailLogForm({ organizationId, userId }: Pick<Props, 'organizationId' 
       }
 
       setSuccess('Morning check-in saved. Opening stock is now the baseline for today.');
+      endAttempt(logKey);
       setSelfie(null);
       setNotes('');
       await load();
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : 'Could not save the morning check-in.');
+      const described = reportFailure(logKey, submitError, 'Could not save the morning check-in.');
+      // Photos are removed only once the server has certainly refused the log.
+      if (!checkinSaved && !outcomeIsUncertain(described.kind))
+        await removeLogPhotos(client, 'daily-log-photos', uploaded);
     } finally {
       setBusy(false);
     }
@@ -770,6 +832,8 @@ function RetailLogForm({ organizationId, userId }: Pick<Props, 'organizationId' 
     setBusy(true);
     setError(null);
     setSuccess(null);
+    const logKey = `checkout:${selected.log.id}`;
+    const attempt = beginAttempt(logKey);
     try {
       for (const sku of stockRows) {
         const { error: countRpcError } = await client.rpc('record_stock_snapshot', {
@@ -790,14 +854,15 @@ function RetailLogForm({ organizationId, userId }: Pick<Props, 'organizationId' 
         p_stock_photo_path: undefined,
         p_uniform_selfie_path: undefined,
         p_checkout_photo_path: undefined,
-        p_client_request_id: crypto.randomUUID(),
+        p_client_request_id: attempt.requestId,
       });
-      if (checkoutError) throw new Error(checkoutError.message);
+      if (checkoutError) throw checkoutError;
 
       setSuccess('Evening stock saved. Today’s units sold have been calculated from opening minus closing stock.');
+      endAttempt(logKey);
       await load();
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : 'Could not complete evening stock.');
+      reportFailure(logKey, submitError, 'Could not complete evening stock.');
     } finally {
       setBusy(false);
     }
@@ -809,16 +874,19 @@ function RetailLogForm({ organizationId, userId }: Pick<Props, 'organizationId' 
     if (selected.log) return setError('A log already exists for this assignment today.');
     if (!fix) return setError('Capture your GPS location first.');
     if (!stock || !selfie) return setError('A stock photo and selfie are required.');
+    if (geofence.blocked) return setError(distance ?? 'You are too far from the store to check in.');
 
     setBusy(true);
     setError(null);
     setSuccess(null);
-    const requestId = crypto.randomUUID();
+    const logKey = `checkin:${selected.assignment.id}`;
+    const attempt = beginAttempt(logKey);
     const uploaded: string[] = [];
+    let checkinSaved = false;
     try {
-      const stockPath = await uploadEvidence(client, organizationId, userId, requestId, 'stock', stock);
+      const stockPath = await uploadEvidence(client, organizationId, userId, attempt.uploadId, 'stock', stock);
       uploaded.push(stockPath);
-      const selfiePath = await uploadEvidence(client, organizationId, userId, requestId, 'selfie', selfie);
+      const selfiePath = await uploadEvidence(client, organizationId, userId, attempt.uploadId, 'selfie', selfie);
       uploaded.push(selfiePath);
 
       const { error: checkinError } = await client.rpc('ba_checkin', {
@@ -829,18 +897,23 @@ function RetailLogForm({ organizationId, userId }: Pick<Props, 'organizationId' 
         p_notes: notes.trim() || undefined,
         p_stock_photo_path: stockPath,
         p_uniform_selfie_path: selfiePath,
-        p_client_request_id: requestId,
+        p_client_request_id: attempt.requestId,
       });
-      if (checkinError) throw new Error(checkinError.message);
+      if (checkinError) throw checkinError;
+      checkinSaved = true;
 
       setSuccess(`Check-in created for ${selected.assignment.store_name ?? 'your assignment'}.`);
+      endAttempt(logKey);
       setStock(null);
       setSelfie(null);
       setNotes('');
       await load();
     } catch (submitError) {
-      if (uploaded.length) await client.storage.from('daily-log-photos').remove(uploaded);
-      setError(submitError instanceof Error ? submitError.message : 'Could not create the log.');
+      const described = reportFailure(logKey, submitError, 'Could not create the log.');
+      // Photos are removed only once the server has certainly refused the log:
+      // if it may have saved the check-in, it needs those photos.
+      if (!checkinSaved && !outcomeIsUncertain(described.kind))
+        await removeLogPhotos(client, 'daily-log-photos', uploaded);
     } finally {
       setBusy(false);
     }
@@ -896,7 +969,7 @@ function RetailLogForm({ organizationId, userId }: Pick<Props, 'organizationId' 
             </Card>
           ) : (
             <>
-              <LocationCard fix={fix} locating={locating} locationError={locationError} onLocate={() => void locate()} />
+              <LocationCard fix={fix} locating={locating} locationError={locationError} onLocate={() => void locate()} distance={selected?.log ? checkoutDistanceInfo : distanceInfo} />
 
               {!selected?.log ? (
                 <>
@@ -940,7 +1013,7 @@ function RetailLogForm({ organizationId, userId }: Pick<Props, 'organizationId' 
                     <textarea id="retail-notes" className={FIELD} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional notes for your supervisor" />
                   </Card>
 
-                  <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={busy || !selected || !fix || !selfie || stockRows.length === 0}>
+                  <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={busy || !selected || !fix || !selfie || stockRows.length === 0 || geofence.blocked}>
                     {busy ? 'Saving morning stock…' : 'Check in & save morning stock'}
                   </Button>
                 </>
@@ -990,7 +1063,7 @@ function RetailLogForm({ organizationId, userId }: Pick<Props, 'organizationId' 
         </>
       ) : (
         <>
-          <LocationCard fix={fix} locating={locating} locationError={locationError} onLocate={() => void locate()} />
+          <LocationCard fix={fix} locating={locating} locationError={locationError} onLocate={() => void locate()} distance={distanceInfo} />
 
           <Card className="p-4 sm:p-5">
             <h2 className="text-sm font-semibold text-ink">3. Evidence & notes</h2>
@@ -1010,7 +1083,7 @@ function RetailLogForm({ organizationId, userId }: Pick<Props, 'organizationId' 
             </div>
           </Card>
 
-          <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={busy || !selected || !fix || !stock || !selfie || Boolean(selected?.log)}>
+          <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={busy || !selected || !fix || !stock || !selfie || Boolean(selected?.log) || geofence.blocked}>
             {busy ? 'Submitting log…' : 'Check in'}
           </Button>
         </>

@@ -426,7 +426,7 @@ export default async function BooklistPipelinePage({
             Separate grade print orders
           </h2>
           <p className="mt-1 text-xs text-muted">
-            OCR is temporarily disabled. Download the original and attach a prepared Word or PDF
+            Download the original document from the school and upload a prepared Word or PDF
             document for school approval.
           </p>
         </div>

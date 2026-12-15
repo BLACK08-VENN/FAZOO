@@ -3,8 +3,15 @@
 
 do $$
 declare
-  v_org uuid := '4a56be30-f290-46a7-9b51-9c3bbca138ef'::uuid;
+  -- Resolve by slug: the workspace id differs between environments (the
+  -- production id used to be hard-coded here, which broke fresh local resets).
+  v_org uuid;
 begin
+  select id into v_org from public.organizations where slug = 'pink-stuff' limit 1;
+  if v_org is null then
+    raise exception 'Pink Stuff organization (slug pink-stuff) is missing';
+  end if;
+
   if exists (
     select 1
     from public.stores

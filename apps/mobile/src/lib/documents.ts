@@ -1,7 +1,7 @@
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { BOOKLIST_DOCUMENT_MAX_BYTES, BOOKLIST_DOCUMENT_MIME_TYPES } from '@fazoo/config';
-import { supabase } from './supabase';
+import { getStorageDownloadUrl } from './storage';
 
 export interface PickedDocument {
   uri: string;
@@ -21,11 +21,7 @@ export async function signedDocumentUrl(
   path: string,
   seconds = 600,
 ): Promise<string> {
-  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, seconds);
-  if (error) {
-    throw new Error('Could not open that document. Check your connection and try again.');
-  }
-  return data.signedUrl;
+  return getStorageDownloadUrl(bucket, path, seconds);
 }
 
 function extensionOf(name: string, mimeType: string): string {

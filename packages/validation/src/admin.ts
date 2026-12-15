@@ -151,6 +151,18 @@ export const deleteBaSchema = z.object({
 });
 export type DeleteBaInput = z.infer<typeof deleteBaSchema>;
 
+export const createClientInputSchema = z.object({
+  full_name: z
+    .string()
+    .trim()
+    .min(3, 'Enter the client full name.')
+    .max(120)
+    .regex(/^[\p{L}\p{M}'.\- ]+$/u, 'Letters, spaces, hyphens and apostrophes only.'),
+  email: z.string().trim().email('Enter a valid email address.'),
+  phone: z.string().trim().min(1, 'Mobile number is required.'),
+});
+export type CreateClientInput = z.infer<typeof createClientInputSchema>;
+
 export const createBrandSchema = z
   .object({
     name: z.string().trim().min(2).max(120),

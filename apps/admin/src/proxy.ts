@@ -9,6 +9,8 @@ const PUBLIC_PATHS = [
   '/how-it-works',
   '/maintenance-preview',
   '/api/ocr/assets',
+  // Bearer-token (mobile) and session endpoints that enforce their own auth.
+  '/api/storage',
 ];
 
 export async function proxy(request: NextRequest) {
@@ -19,7 +21,7 @@ export async function proxy(request: NextRequest) {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
     "font-src 'self' data:",
-    "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+    "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.backblazeb2.com https://*.r2.cloudflarestorage.com",
     "worker-src 'self'",
     "object-src 'none'",
     "frame-ancestors 'none'",

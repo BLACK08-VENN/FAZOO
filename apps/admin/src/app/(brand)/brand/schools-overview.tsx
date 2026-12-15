@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { RankedBars } from '@/components/brand-analytics';
 import { EmptyRow, Table, TableWrap, Td, Th } from '@/components/ui/table';
+import { booklistAnalysis } from '@/lib/booklist-analysis';
 import {
   PROGRAMME_ROW_CEILING,
   UNASSIGNED_REGION,
@@ -70,6 +71,9 @@ export async function SchoolProgrammeOverview({
         >
           View all schools
         </Link>
+        <Link href="/brand/booklist-analysis" className={LINK_SECONDARY}>
+          Booklist analysis
+        </Link>
       </PageHeader>
 
       {truncated ? (
@@ -113,10 +117,14 @@ export async function SchoolProgrammeOverview({
       <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatCard
           label="Schools engaged"
-          value={summary.schoolsEngaged}
-          hint={`${summary.visits.total} visits logged`}
+          value={booklistAnalysis.summary.schools}
+          hint={`${summary.schoolsEngaged} in the live pipeline · ${summary.visits.total} visits logged`}
         />
-        <StatCard label="Booklists completed" value={summary.completed} />
+        <StatCard
+          label="Booklists completed"
+          value={booklistAnalysis.summary.uniqueExtracted}
+          hint={`${booklistAnalysis.summary.extractedOk} extracted · ${summary.completed} completed in the live pipeline`}
+        />
         <StatCard
           label="Copies requested by schools"
           value={summary.copiesRequested.toLocaleString('en-KE')}

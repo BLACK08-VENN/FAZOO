@@ -71,20 +71,40 @@ jobs:
         run: npx playwright install --with-deps chromium
         working-directory: apps/admin
 
-      - name: Start Supabase local stack
+      - name: Install Supabase CLI
         uses: supabase/setup-cli@v1
         with:
           version: latest
 
-      - name: Start admin dev server
+      - name: Start Supabase local stack
         run: |
           cd supabase && supabase start
-          cd .. && pnpm dev:admin &
-          npx wait-on http://localhost:3000 --timeout 60000
+          # Capture the local anon key and service role key into GITHUB_ENV so
+          # subsequent steps can pass them to the Next.js dev server.
+          ANON_KEY=$(supabase status --output env | grep ANON_KEY | cut -d= -f2)
+          SERVICE_ROLE_KEY=$(supabase status --output env | grep SERVICE_ROLE_KEY | cut -d= -f2)
+          echo "SUPABASE_ANON_KEY=$ANON_KEY" >> "$GITHUB_ENV"
+          echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY" >> "$GITHUB_ENV"
+
+      - name: Start admin dev server
+        run: pnpm dev:admin &
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: http://localhost:54321
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ env.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ env.SUPABASE_SERVICE_ROLE_KEY }}
+          NEXT_PUBLIC_SITE_URL: http://localhost:3000
+
+      - name: Wait for dev server
+        run: npx wait-on http://localhost:3000 --timeout 60000
 
       - name: Run E2E tests
         working-directory: apps/admin
         env:
+          NEXT_PUBLIC_SUPABASE_URL: http://localhost:54321
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ env.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ env.SUPABASE_SERVICE_ROLE_KEY }}
+          NEXT_PUBLIC_SITE_URL: http://localhost:3000
+          PLAYWRIGHT_BASE_URL: http://localhost:3000
           E2E_ADMIN_PHONE: org.admin.demo@ba.fazoo.app
           E2E_ADMIN_PASSWORD: Demo-Admin1!
         run: npx playwright test --project=desktop-chrome

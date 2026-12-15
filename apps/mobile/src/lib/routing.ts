@@ -1,22 +1,5 @@
 export type AccountStatus = 'pending' | 'approved' | 'rejected' | 'suspended' | 'inactive';
 
-const PROTECTED = [
-  '/today',
-  '/sales',
-  '/history',
-  '/profile',
-  '/campaigns',
-  '/campaign-logs',
-  '/checkin',
-  '/checkout',
-  '/sick-leave',
-  '/leave',
-  '/school-visit',
-  '/schools',
-  '/school-job',
-] as const;
-const GUEST_ONLY = ['/', '/sign-in', '/register', '/forgot-password'] as const;
-
 export type RedirectRoute =
   | '/update-password'
   | '/sign-in'
@@ -31,8 +14,27 @@ export function routeRedirect(
   recovery = false,
 ): RedirectRoute | null {
   if (recovery) return pathname === '/update-password' ? null : '/update-password';
-  if (!authenticated)
-    return PROTECTED.some((path) => pathname.startsWith(path)) ? '/sign-in' : null;
-  if (GUEST_ONLY.some((path) => path === pathname)) return '/profile';
+
+  if (!authenticated) {
+    if (pathname.startsWith('/today')) return '/sign-in';
+    if (pathname.startsWith('/sales')) return '/sign-in';
+    if (pathname.startsWith('/history')) return '/sign-in';
+    if (pathname.startsWith('/profile')) return '/sign-in';
+    if (pathname.startsWith('/campaigns')) return '/sign-in';
+    if (pathname.startsWith('/campaign-logs')) return '/sign-in';
+    if (pathname.startsWith('/checkin')) return '/sign-in';
+    if (pathname.startsWith('/checkout')) return '/sign-in';
+    if (pathname.startsWith('/sick-leave')) return '/sign-in';
+    if (pathname.startsWith('/leave')) return '/sign-in';
+    if (pathname.startsWith('/school-visit')) return '/sign-in';
+    if (pathname.startsWith('/schools')) return '/sign-in';
+    if (pathname.startsWith('/school-job')) return '/sign-in';
+    return null;
+  }
+
+  if (pathname === '/') return '/profile';
+  if (pathname === '/sign-in') return '/profile';
+  if (pathname === '/register') return '/profile';
+  if (pathname === '/forgot-password') return '/profile';
   return null;
 }

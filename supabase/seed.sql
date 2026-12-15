@@ -107,9 +107,9 @@ on conflict do nothing;
 -- ── stores (fictitious demo locations around Lagos for geofence testing) ────
 insert into public.stores (id, organization_id, name, address, latitude, longitude, geofence_radius_metres)
 values
-  ('44444444-4444-4444-8444-444444444401'::uuid, '11111111-1111-4111-8111-111111111111'::uuid, 'Ikeja Tech Plaza',    'Plot 1, Sample Road, Ikeja',          6.601900,  3.351500, 200),
-  ('44444444-4444-4444-8444-444444444402'::uuid, '11111111-1111-4111-8111-111111111111'::uuid, 'Yaba Gadget Hub',     '12 Sample Street, Yaba',            6.509500,  3.371100, 250),
-  ('44444444-4444-4444-8444-444444444403'::uuid, '11111111-1111-4111-8111-111111111111'::uuid, 'Lekki Electronics Bay','34 Test Avenue, Lekki Phase 1',    6.445700,  3.552300, 150)
+  ('44444444-4444-4444-8444-444444444401'::uuid, '11111111-1111-4111-8111-111111111111'::uuid, 'Ikeja Tech Plaza',    'Plot 1, Sample Road, Ikeja',          6.601900,  3.351500, 50),
+  ('44444444-4444-4444-8444-444444444402'::uuid, '11111111-1111-4111-8111-111111111111'::uuid, 'Yaba Gadget Hub',     '12 Sample Street, Yaba',            6.509500,  3.371100, 50),
+  ('44444444-4444-4444-8444-444444444403'::uuid, '11111111-1111-4111-8111-111111111111'::uuid, 'Lekki Electronics Bay','34 Test Avenue, Lekki Phase 1',    6.445700,  3.552300, 50)
 on conflict do nothing;
 
 -- ── SKUs (Lenovo product lines) ─────────────────────────────────────────────

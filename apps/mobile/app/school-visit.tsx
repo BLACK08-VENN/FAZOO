@@ -134,7 +134,7 @@ export default function SchoolVisit() {
   async function snapSelfie() {
     setError(null);
     try {
-      const photo = await capturePhoto(true);
+      const photo = await capturePhoto(true, 'attendance');
       if (photo) setSelfie(photo);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not open the camera.');
@@ -144,7 +144,7 @@ export default function SchoolVisit() {
   async function snapDocument() {
     setError(null);
     try {
-      const photo = await capturePhoto(false);
+      const photo = await capturePhoto(false, 'document');
       if (photo) {
         setDocPhoto(photo);
         setDocFile(null);
