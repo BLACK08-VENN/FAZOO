@@ -22,8 +22,9 @@ but all data is scoped to `organizations`.
    business rules and write `audit_logs`.
 6. **Idempotency for offline retries.** New client-triggered operations must
    accept a `client_request_id` and record an `operation_receipts` row.
-7. **Africa/Lagos for dates.** Store UTC; compute attendance dates with
-   `(now() AT TIME ZONE 'Africa/Lagos')::date`; format with
+7. **Organization timezone for dates.** Store UTC; compute attendance dates
+   with `public.org_local_date()` (each organization's `timezone`, falling
+   back to `Africa/Lagos` only when no organization is known); format with
    `packages/config/src/timezone.ts`. Never hard-code BA names, stores or GPS
    coordinates anywhere.
 8. **No legacy patterns.** No phpinfo, no unauthenticated export/cleanup

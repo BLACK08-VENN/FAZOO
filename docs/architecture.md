@@ -64,7 +64,8 @@ Client-supplied values are **never trusted** for:
 
 * organization id, BA id, role or approval status — derived from the JWT via
   `public.current_profile()`;
-* attendance date — recomputed as `(now() AT TIME ZONE 'Africa/Lagos')::date`;
+* attendance date — recomputed from the organization's timezone via
+  `public.org_local_date()` (never from the client);
 * timestamps — set by the database (`now()`), not the client;
 * distances — haversine computed inside Postgres from store coordinates;
 * quantities and statuses — validated by Zod at the edge and re-validated by
@@ -85,10 +86,11 @@ instead of duplicating rows. Nothing is marked "synced" until Supabase confirms.
 
 ### 2.4 Timezone discipline
 
-Timestamps are stored in UTC (`timestamptz`). Attendance grouping uses
-`Africa/Lagos` (UTC+1, no DST). Shared pure helpers live in
-`packages/config/src/timezone.ts`; SQL mirrors them with
-`(now() AT TIME ZONE 'Africa/Lagos')`.
+Timestamps are stored in UTC (`timestamptz`). Attendance grouping follows each
+organization's `timezone` through `public.org_local_date()` (falling back to
+`Africa/Lagos` only when no organization is resolvable). Shared pure helpers
+live in `packages/config/src/timezone.ts`; admin display formatting still
+defaults to `Africa/Lagos`.
 
 ### 2.5 Photographs
 

@@ -46,7 +46,8 @@ Everything lives in ordered SQL migrations under `supabase/migrations/`:
 ## Conventions
 
 - **UTC everywhere in storage.** Attendance *dates* are derived with
-  `(now() AT TIME ZONE 'Africa/Lagos')::date` — never `now()::date`.
+  `public.org_local_date()` (the organization's timezone, falling back to
+  `Africa/Lagos`) — never `now()::date`.
 - **No password columns.** Auth is Supabase Auth only.
 - **Phone identity:** `profiles.phone` stores canonical E.164
   (`+234XXXXXXXXXX`, CHECK-enforced). The auth e-mail is the internal alias
