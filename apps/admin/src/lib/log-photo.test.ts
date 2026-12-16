@@ -3,8 +3,11 @@ import {
   LOG_PHOTO_LEAVE_ALONE_BYTES,
   LOG_PHOTO_MAX_EDGE_PX,
   LOG_PHOTO_QUALITY,
+  LOG_THUMBNAIL_MAX_EDGE_PX,
+  LOG_THUMBNAIL_QUALITY,
   fittedSize,
   prepareLogPhoto,
+  prepareLogThumbnail,
   type DecodedImage,
   type PhotoCodec,
 } from './log-photo';
@@ -138,5 +141,36 @@ describe('prepareLogPhoto', () => {
     const { codec, calls } = fakeCodec({ width: 4000, height: 3000 });
     await prepareLogPhoto(photo(LOG_PHOTO_LEAVE_ALONE_BYTES + 1), codec);
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe('prepareLogThumbnail', () => {
+  it('draws a large photo at grid size with the thumbnail quality', async () => {
+    const { codec, calls } = fakeCodec({ width: 4000, height: 3000 });
+    const result = await prepareLogThumbnail(photo(5 * 1024 * KB), codec);
+    expect(result).toBeInstanceOf(Blob);
+    expect(result?.type).toBe('image/jpeg');
+    expect(calls.at(0)).toMatchObject({
+      width: LOG_THUMBNAIL_MAX_EDGE_PX,
+      height: 240,
+      quality: LOG_THUMBNAIL_QUALITY,
+    });
+  });
+
+  it('never enlarges an already small photo', async () => {
+    const { codec, calls } = fakeCodec({ width: 200, height: 100 });
+    await prepareLogThumbnail(photo(50 * KB), codec);
+    expect(calls.at(0)).toMatchObject({ width: 200, height: 100 });
+  });
+
+  it('returns null when the photo cannot be decoded', async () => {
+    const { codec } = fakeCodec({ width: 4000, height: 3000, fail: 'decode' });
+    await expect(prepareLogThumbnail(photo(5 * 1024 * KB), codec)).resolves.toBeNull();
+  });
+
+  it('returns null when no JPEG can be produced, and still releases the picture', async () => {
+    const { codec, calls } = fakeCodec({ width: 4000, height: 3000, fail: 'encode' });
+    await expect(prepareLogThumbnail(photo(5 * 1024 * KB), codec)).resolves.toBeNull();
+    expect(calls.at(0)?.released).toBe(true);
   });
 });

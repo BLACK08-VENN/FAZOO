@@ -1,6 +1,7 @@
 import { Image } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
+import * as Sentry from '@sentry/react-native';
 
 export type ImagePurpose =
   | 'profile'
@@ -95,7 +96,11 @@ export async function compressImage(
     }
 
     return best;
-  } catch {
+  } catch (error) {
+    // Never block an upload on compression, but make the fallback visible:
+    // silently uploading the full-size original is what bloated storage.
+    console.warn('[image-compression] falling back to the original image', error);
+    Sentry.captureException(error);
     return { uri, mimeType: 'image/jpeg', fileSize: await fileSize(uri) };
   }
 }

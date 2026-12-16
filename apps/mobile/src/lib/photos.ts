@@ -1,6 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
-import type { StorageBucket } from '@fazoo/config';
+import { BUCKET_DAILY_LOG_PHOTOS, thumbnailPath, type StorageBucket } from '@fazoo/config';
 import { compressImage, type ImagePurpose } from './image-compression';
 import { uploadToStorage } from './storage';
 
@@ -76,6 +76,7 @@ export async function uploadUriWithRetry(
   for (let i = 0; i < attempts; i += 1) {
     try {
       await uploadToStorage(bucket, path, uri, mimeType, { upsert: true, sizeBytes });
+      await uploadThumbnail(bucket, path, uri);
       return;
     } catch (err) {
       lastError = err;
@@ -83,6 +84,24 @@ export async function uploadUriWithRetry(
     }
   }
   throw lastError instanceof Error ? lastError : new Error('Photo upload failed');
+}
+
+/**
+ * Best-effort small thumbnail beside the original so admin grids don't
+ * download multi-megabyte photos. Never throws: the evidence upload has
+ * already succeeded and a missing thumbnail only costs bandwidth.
+ */
+async function uploadThumbnail(bucket: StorageBucket, path: string, uri: string): Promise<void> {
+  if (bucket !== BUCKET_DAILY_LOG_PHOTOS) return;
+  try {
+    const thumb = await compressImage(uri, 'thumbnail');
+    await uploadToStorage(bucket, thumbnailPath(path), thumb.uri, thumb.mimeType, {
+      upsert: true,
+      sizeBytes: thumb.fileSize,
+    });
+  } catch (error) {
+    console.warn('[photos] thumbnail upload skipped', error);
+  }
 }
 
 export async function persistPhoto(

@@ -12,6 +12,9 @@ export const LOG_PHOTO_QUALITY = 0.82;
 export const LOG_PHOTO_LEAVE_ALONE_BYTES = 300 * 1024;
 /** The largest photo the log form will send. */
 export const LOG_PHOTO_MAX_BYTES = 12 * 1024 * 1024;
+/** Grid-size preview stored beside each log photo (see thumbnailPath). */
+export const LOG_THUMBNAIL_MAX_EDGE_PX = 320;
+export const LOG_THUMBNAIL_QUALITY = 0.55;
 
 /** A decoded picture, plus whatever the browser needs in order to draw it. */
 export interface DecodedImage {
@@ -85,6 +88,27 @@ export async function prepareLogPhoto(
 function jpegName(name: string): string {
   const stem = name.replace(/\.[^.]+$/, '').trim();
   return `${stem || 'photo'}.jpg`;
+}
+
+/**
+ * Small preview to store beside a log photo. Best effort: returns null when
+ * the browser cannot decode or encode the image, so the caller uploads nothing
+ * extra and the grid falls back to the full photo.
+ */
+export async function prepareLogThumbnail(
+  file: Blob,
+  codec: PhotoCodec = browserPhotoCodec(),
+): Promise<Blob | null> {
+  let image: DecodedImage | null = null;
+  try {
+    image = await codec.decode(file);
+    const size = fittedSize(image.width, image.height, LOG_THUMBNAIL_MAX_EDGE_PX);
+    return await codec.encode(image, size.width, size.height, LOG_THUMBNAIL_QUALITY);
+  } catch {
+    return null;
+  } finally {
+    image?.release?.();
+  }
 }
 
 function browserPhotoCodec(): PhotoCodec {

@@ -32,6 +32,9 @@ importers:
       '@eslint/js':
         specifier: ^9.36.0
         version: 9.39.5
+      '@fazoo/config':
+        specifier: workspace:*
+        version: link:packages/config
       '@fazoo/storage':
         specifier: workspace:*
         version: link:packages/storage

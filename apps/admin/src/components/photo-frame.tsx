@@ -1,7 +1,7 @@
 import 'server-only';
 import { requireStaff } from '@/lib/auth';
-import { BUCKET_DAILY_LOG_PHOTOS, BUCKET_PROFILE_PHOTOS } from '@fazoo/config';
-import { signDownloadUrl } from '@/server/storage';
+import { BUCKET_DAILY_LOG_PHOTOS, BUCKET_PROFILE_PHOTOS, thumbnailPath } from '@fazoo/config';
+import { objectMetadata, signDownloadUrl } from '@/server/storage';
 
 const SIGNED_URL_TTL_SECONDS = 300;
 
@@ -45,12 +45,21 @@ export async function PhotoFrame({
   expandable?: boolean;
 }) {
   const { client } = await requireStaff();
+  const bucket = inferPhotoBucket(path);
+  // Grids only need a small image: use the thumbnail the phone uploaded when
+  // it exists, and keep the full-size object for the "open full size" link.
+  const thumbKey = thumbnailPath(path);
+  const thumb = await objectMetadata(bucket, thumbKey).catch(() => null);
+  const options = { expiresInSeconds: SIGNED_URL_TTL_SECONDS };
   const signedUrl = await signDownloadUrl(
-    inferPhotoBucket(path),
-    path,
-    { expiresInSeconds: SIGNED_URL_TTL_SECONDS },
+    bucket,
+    thumb ? thumbKey : path,
+    options,
     client,
   ).catch(() => null);
+  const fullUrl = thumb
+    ? await signDownloadUrl(bucket, path, options, client).catch(() => signedUrl)
+    : signedUrl;
 
   if (!signedUrl) {
     return (
@@ -65,7 +74,7 @@ export async function PhotoFrame({
   const image = <img src={signedUrl} alt={alt} className={className} loading="lazy" />;
 
   return expandable ? (
-    <a href={signedUrl} target="_blank" rel="noreferrer noopener" title="Open full size">
+    <a href={fullUrl ?? signedUrl} target="_blank" rel="noreferrer noopener" title="Open full size">
       {image}
     </a>
   ) : (

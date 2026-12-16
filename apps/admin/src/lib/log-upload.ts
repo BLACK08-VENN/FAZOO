@@ -1,5 +1,11 @@
 import type { browserSupabase } from '@fazoo/database/browser';
-import type { StorageBucket } from '@fazoo/config';
+import {
+  BUCKET_DAILY_LOG_PHOTOS,
+  isThumbnailPath,
+  thumbnailPath,
+  type StorageBucket,
+} from '@fazoo/config';
+import { prepareLogThumbnail } from './log-photo';
 
 type BrowserClient = ReturnType<typeof browserSupabase>;
 
@@ -31,6 +37,32 @@ export function logStorageProvider(): 'supabase' | 'backblaze' {
  * explain it.
  */
 export async function uploadLogPhoto(params: {
+  client: BrowserClient;
+  bucket: StorageBucket;
+  path: string;
+  file: Blob;
+  contentType: string;
+}): Promise<void> {
+  await uploadOne(params);
+
+  // Store a small preview beside daily-log photos so admin grids do not
+  // download the full image. Best effort: a failure never affects evidence.
+  if (params.bucket !== BUCKET_DAILY_LOG_PHOTOS || isThumbnailPath(params.path)) return;
+  try {
+    const thumbnail = await prepareLogThumbnail(params.file);
+    if (!thumbnail) return;
+    await uploadOne({
+      ...params,
+      path: thumbnailPath(params.path),
+      file: thumbnail,
+      contentType: 'image/jpeg',
+    });
+  } catch {
+    // The photo itself is already stored; the grid falls back to it.
+  }
+}
+
+async function uploadOne(params: {
   client: BrowserClient;
   bucket: StorageBucket;
   path: string;
