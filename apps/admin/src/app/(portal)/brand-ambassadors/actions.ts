@@ -22,6 +22,18 @@ function generatePassword(): string {
   return out;
 }
 
+/** One account per mobile number; see the guard in addBaAction. */
+function duplicateBaMessage(name?: string | null): string {
+  return `A BA with this mobile number already exists${name ? ` (${name})` : ''}. Duplicate accounts are not allowed.`;
+}
+
+/** GoTrue says the alias is taken when an auth account already exists. */
+function isExistingAccountError(message: string | undefined): boolean {
+  return /already been registered|already exists|email_exists|user_already_exists/i.test(
+    message ?? '',
+  );
+}
+
 export type AddBaState = {
   error: string | null;
   created?: {
@@ -75,6 +87,19 @@ export async function addBaAction(_prev: AddBaState, formData: FormData): Promis
     return { error: e instanceof Error ? e.message : 'Enter a valid BA mobile number.' };
   }
 
+  // One account per mobile number. Auth already rejects a duplicate alias, but
+  // a profile can hold the number from an older account, so check it up front
+  // and answer with a clear message instead of a provider error.
+  const authEmail = phoneToAuthEmail(e164);
+  const { data: existing } = await serviceSupabase()
+    .from('profiles')
+    .select('full_name')
+    .eq('phone', e164)
+    .limit(1);
+  if (existing && existing.length > 0) {
+    return { error: duplicateBaMessage((existing[0] as { full_name?: string })?.full_name) };
+  }
+
   // 1. Create the auth identity (never possible in SQL). handle_new_user()
   //    drops a temp profile from the metadata; admin_create_ba re-points it to
   //    the acting admin's org and provisions the membership (the BA is then
@@ -88,7 +113,7 @@ export async function addBaAction(_prev: AddBaState, formData: FormData): Promis
       .eq('id', profile.organization_id)
       .single();
     const created = await serviceSupabase().auth.admin.createUser({
-      email: phoneToAuthEmail(e164),
+      email: authEmail,
       password,
       email_confirm: true,
       user_metadata: {
@@ -98,6 +123,7 @@ export async function addBaAction(_prev: AddBaState, formData: FormData): Promis
       },
     });
     if (created.error || !created.data?.user?.id) {
+      if (isExistingAccountError(created.error?.message)) return { error: duplicateBaMessage() };
       return { error: created.error?.message ?? 'Could not create the BA account.' };
     }
     baUserId = created.data.user.id;
