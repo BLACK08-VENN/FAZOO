@@ -18,6 +18,7 @@
     "db:reset": "cd supabase && supabase db reset",
     "db:push": "cd supabase && supabase db push",
     "db:types": "supabase gen types typescript --local > packages/database/src/database.types.ts",
+    "db:repair-org": "tsx scripts/repair-assignment-org.ts",
     "migrate:csv": "tsx scripts/migrate-csv.ts",
     "storage:verify": "tsx scripts/storage-verify-supabase.ts",
     "storage:migrate": "tsx scripts/storage-migrate.ts",
