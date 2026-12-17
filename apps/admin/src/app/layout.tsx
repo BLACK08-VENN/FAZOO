@@ -36,7 +36,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <script
           nonce={nonce}
           dangerouslySetInnerHTML={{
-            __html: `if('serviceWorker' in navigator){var reloading=false;navigator.serviceWorker.addEventListener('controllerchange',function(){if(!reloading){reloading=true;window.location.reload()}});window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js?v=4',{updateViaCache:'none'}).then(function(reg){reg.update()}).catch(function(){})})}`,
+            __html: `if('serviceWorker' in navigator){var hadController=!!navigator.serviceWorker.controller;var key='fazoo:sw-reloaded';navigator.serviceWorker.addEventListener('controllerchange',function(){if(!hadController)return;if(sessionStorage.getItem(key))return;sessionStorage.setItem(key,'1');window.location.reload()});window.addEventListener('load',function(){try{sessionStorage.removeItem(key)}catch(e){}navigator.serviceWorker.register('/sw.js?v=4',{updateViaCache:'none'}).then(function(reg){reg.update()}).catch(function(){})})}`,
           }}
         />
         <a
