@@ -12,8 +12,8 @@ export const DEFAULT_GEOFENCE_RADIUS_METRES = 200;
 export const MIN_GEOFENCE_RADIUS_METRES = 20;
 export const MAX_GEOFENCE_RADIUS_METRES = 2_000;
 
-/** GPS acquisition limits on mobile. */
-export const GPS_TIMEOUT_MS = 15_000;
+/** GPS acquisition limits on mobile (per attempt; low-end phones need time for a first fix). */
+export const GPS_TIMEOUT_MS = 20_000;
 export const GPS_TARGET_ACCURACY_M = 50;
 
 /** How long a screen waits for a fresh server answer before using its cached copy. */
