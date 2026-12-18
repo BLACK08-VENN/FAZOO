@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Text, View } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
-import { distanceMetres } from '@fazoo/config';
+import { GPS_TARGET_ACCURACY_M, distanceMetres } from '@fazoo/config';
 import type { AssignmentToday, BaTodayResult, StockSnapshotToday } from '@fazoo/types';
 import { stockCountEntrySchema } from '@fazoo/validation';
 import { getFix, type Fix } from '@/lib/location';
@@ -49,8 +49,16 @@ export default function CheckIn() {
   const skus = assignment?.skus ?? [];
   const radius = assignment?.geofence ?? 200;
   const countsComplete = counting && skus.length > 0 && skus.every((s) => counts[s.sku_id] != null && counts[s.sku_id] !== '');
-  const distance = fix && assignment ? Math.round(distanceMetres(fix.latitude, fix.longitude, assignment.assignment.store_latitude ?? 0, assignment.assignment.store_longitude ?? 0)) : null;
-  const insideGeofence = distance !== null && distance <= radius;
+  const distance =
+    fix && assignment?.assignment.store_latitude != null && assignment.assignment.store_longitude != null
+      ? Math.round(distanceMetres(fix.latitude, fix.longitude, assignment.assignment.store_latitude, assignment.assignment.store_longitude))
+      : null;
+  const accuracy = fix?.accuracy ?? null;
+  // A reading counts as inside when the GPS error margin can account for the
+  // gap, so a phone with a poor fix still gets a fair chance. The server
+  // recomputes the distance and allows the same (capped) margin.
+  const insideGeofence =
+    assignment !== null && fix !== null && (distance === null || distance - (accuracy ?? 0) <= radius);
 
   async function locate() {
     setError(null);
@@ -144,10 +152,17 @@ export default function CheckIn() {
             {locating ? (
               <ActivityIndicator color="#7B2FBE" className="mt-4" />
             ) : distance !== null ? (
-              <StatusPill tone={insideGeofence ? 'ok' : 'bad'} label={insideGeofence ? `You are about ${distance} m from the store — within the ${radius} m zone` : `You are ${distance} m away — move closer than ${radius} m to check in`} />
+              <StatusPill tone={insideGeofence ? 'ok' : 'bad'} label={insideGeofence ? `You are about ${distance} m from the store${accuracy !== null ? ` (±${Math.round(accuracy)} m)` : ''} — within the ${radius} m zone` : `You are ${distance} m away${accuracy !== null ? ` (±${Math.round(accuracy)} m)` : ''} — move closer than ${radius} m to check in`} />
+            ) : assignment && fix ? (
+              <Text className="font-sans mt-3 text-sm text-muted">This store has no map position yet. Your location will still be recorded.</Text>
             ) : (
               <Text className="font-sans mt-3 text-sm text-muted">Tap “Get my location” so we can verify you are at the store.</Text>
             )}
+            {accuracy !== null && accuracy > GPS_TARGET_ACCURACY_M ? (
+              <Text className="font-sans mt-3 text-sm text-muted">
+                GPS accuracy is ±{Math.round(accuracy)} m. Move outdoors or near a window, then refresh for a reliable reading.
+              </Text>
+            ) : null}
           </Card>
           <GlassCard className="mb-1 mt-4">
             <Text className="font-sans text-sm leading-6 text-muted">Distance is shown for guidance only. The server rechecks the geofence before your attendance is accepted.</Text>
