@@ -15,6 +15,7 @@ import { AgencyBadge, StageBadge } from '@/components/stage-badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input, Label, Select } from '@/components/ui/input';
+import { getBrowserFix } from '@/lib/browser-location';
 import { describeLocationError, describeLogError, outcomeIsUncertain } from '@/lib/log-errors';
 import { LOG_PHOTO_MAX_BYTES, prepareLogPhoto } from '@/lib/log-photo';
 import { assessGeofence, describeGeofence } from '@/lib/log-geofence';
@@ -55,18 +56,7 @@ function useLocation() {
     setLocationError(null);
     try {
       if (!navigator.geolocation) throw new Error('This browser does not support location services.');
-      const position = await new Promise<GeolocationPosition>((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, {
-          enableHighAccuracy: true,
-          timeout: 20000,
-          maximumAge: 0,
-        });
-      });
-      setFix({
-        latitude: position.coords.latitude,
-        longitude: position.coords.longitude,
-        accuracy: Number.isFinite(position.coords.accuracy) ? position.coords.accuracy : null,
-      });
+      setFix(await getBrowserFix(navigator.geolocation));
     } catch (error) {
       setLocationError(describeLocationError(error));
     } finally {
