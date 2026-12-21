@@ -1,21 +1,26 @@
 import { requireStaff } from '@/lib/auth';
 import { PageHeader } from '@/components/page';
+import { RecentActivity } from '@/components/recent-activity';
 import { EmptyRow, Table, TableWrap, Td, Th } from '@/components/ui/table';
 import { formatLagosDisplay } from '@fazoo/config';
 
 export default async function AuditLogsPage() {
-  const { client } = await requireStaff();
+  const { client, profile } = await requireStaff();
 
   const { data: logs } = await client
     .from('audit_logs')
     .select('id, action, entity_type, entity_id, metadata, created_at, profiles ( full_name )')
+    .eq('organization_id', profile.organization_id)
     .order('created_at', { ascending: false })
     .limit(200);
 
   return (
     <>
-      <PageHeader title="Audit Logs" description="Sensitive actions across your organization." />
+      <PageHeader title="Audit Logs" description="Recent activities and sensitive actions in the current brand." />
 
+      <RecentActivity client={client} organizationId={profile.organization_id} />
+
+      <h2 id="audit-entries" className="mb-3 text-sm font-semibold text-ink">Full audit log</h2>
       <TableWrap>
         <Table>
           <thead>

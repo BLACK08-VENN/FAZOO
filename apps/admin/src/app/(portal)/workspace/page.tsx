@@ -7,11 +7,12 @@ import { fetchLogs, parseLogFilters, resolveRange, type LogRow } from '@/lib/log
 import { resolveOrgKind } from '@/lib/nav';
 import { LogFiltersForm } from '@/components/filters';
 import { PageHeader, StatCard } from '@/components/page';
-import { Badge } from '@/components/ui/badge';
+import { Badge, attendanceTone, completionBadge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { TrendsChart, type TrendPoint } from '../overview/trends-chart';
 import { SchoolsOverview } from '../overview/schools-overview';
-import { RecentActivity } from '@/components/recent-activity';
+import { EmptyRow, Table, TableWrap, Td, Th } from '@/components/ui/table';
+import { formatLagosDisplay } from '@fazoo/config';
 import { StoreHeatmap } from '@/components/store-heatmap';
 import type { FazooClient } from '@fazoo/database';
 import type { LogFilters } from '@fazoo/validation';
@@ -240,6 +241,69 @@ function CampaignStrip({
   );
 }
 
+function LatestFieldLogs({ rows, filters }: { rows: LogRow[]; filters: LogFilters }) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (typeof value === 'string' && value) query.set(key, value);
+  }
+  const href = query.size ? `/daily-logs?${query}` : '/daily-logs';
+  const recent = rows.slice(0, 8);
+
+  return (
+    <Card className="mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink/8 px-4 py-4 sm:px-5">
+        <div>
+          <h2 className="text-sm font-semibold text-ink">Latest field logs</h2>
+          <p className="mt-1 text-xs text-muted">
+            Latest attendance and reports in the selected range · Nigerian time
+          </p>
+        </div>
+        <Link href={href} className="text-sm font-semibold text-primary hover:underline">
+          View all daily logs
+        </Link>
+      </div>
+      <TableWrap className="rounded-none border-0" aria-label="Latest field logs">
+        <Table>
+          <thead>
+            <tr>
+              <Th>Date</Th>
+              <Th>Brand ambassador</Th>
+              <Th>Store</Th>
+              <Th>Check-in</Th>
+              <Th>Checkout</Th>
+              <Th>Attendance</Th>
+              <Th>Report</Th>
+              <Th className="text-right">Units</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {recent.length === 0 ? (
+              <EmptyRow colSpan={8}>No field logs match the selected filters.</EmptyRow>
+            ) : (
+              recent.map((row) => (
+                <tr key={row.id} className="hover:bg-lavender/60">
+                  <Td className="whitespace-nowrap">
+                    <Link href={`/daily-logs/${row.id}`} className="font-medium text-primary underline-offset-2 hover:underline">
+                      {row.attendance_date}
+                    </Link>
+                  </Td>
+                  <Td className="font-medium">{row.ba_name}</Td>
+                  <Td>{row.store_name}</Td>
+                  <Td className="whitespace-nowrap">{row.checkin_at ? formatLagosDisplay(row.checkin_at).split(', ').pop() : '—'}</Td>
+                  <Td className="whitespace-nowrap">{row.checkout_at ? formatLagosDisplay(row.checkout_at).split(', ').pop() : '—'}</Td>
+                  <Td><Badge tone={attendanceTone(row.attendance_status)}>{row.attendance_status.replace('_', ' ')}</Badge></Td>
+                  <Td>{completionBadge(row.status)}{row.flagged ? <span className="ml-1"><Badge tone="warning">Flagged</Badge></span> : null}</Td>
+                  <Td className="text-right tabular-nums">{row.units_sold}</Td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </Table>
+      </TableWrap>
+    </Card>
+  );
+}
+
 export default async function OverviewPage({
   searchParams,
 }: {
@@ -297,7 +361,6 @@ export default async function OverviewPage({
           }
         />
       </div>
-      <MaintenanceDashboard client={client} />
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard
           label="BAs with activity"
@@ -313,19 +376,6 @@ export default async function OverviewPage({
         <StatCard label="Pending reports" value={stats.open} hint="Open logs in this range" />
       </div>
 
-      <CampaignStrip
-        campaigns={options.campaignRows}
-        rows={stripRows}
-        current={filters.campaign_id}
-        filters={Object.fromEntries(Object.entries(filters).map(([k, v]) => [k, v as string]))}
-      />
-
-      <CampaignTeam
-        client={client}
-        organizationId={profile.organization_id}
-        campaignId={filters.campaign_id}
-      />
-
       <Card className="mb-5 p-3 sm:mb-6 sm:p-4">
         <LogFiltersForm
           action="/workspace"
@@ -337,6 +387,18 @@ export default async function OverviewPage({
           )}
         />
       </Card>
+
+      <LatestFieldLogs rows={rows} filters={filters} />
+      <Card className="mb-6">
+        <ActivityChart rows={rows} from={range.from} to={range.to} />
+      </Card>
+
+      <CampaignStrip
+        campaigns={options.campaignRows}
+        rows={stripRows}
+        current={filters.campaign_id}
+        filters={Object.fromEntries(Object.entries(filters).map(([k, v]) => [k, v as string]))}
+      />
 
       <details className="mb-6">
         <summary className="mb-4 cursor-pointer text-sm font-semibold text-deep">
@@ -389,11 +451,7 @@ export default async function OverviewPage({
           />
         </div>
       </details>
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <Card>
-          <ActivityChart rows={rows} from={range.from} to={range.to} />
-        </Card>
-
+      <div className="mb-6 space-y-6">
         <Card className="p-5">
           <div className="mb-4 flex items-center justify-between gap-3">
             <h2 className="text-sm font-semibold">Active campaigns</h2>
@@ -426,6 +484,7 @@ export default async function OverviewPage({
             </ul>
           )}
         </Card>
+        <MaintenanceDashboard client={client} />
       </div>
       <Card>
         <div className="border-b border-ink/8 px-4 py-4 sm:px-5">
@@ -437,13 +496,6 @@ export default async function OverviewPage({
         <TrendsChart data={stats.trend} />
       </Card>
       <StoreHeatmap rows={rows} campaignId={filters.campaign_id} />
-
-      {/* Audit entries have no campaign dimension — only surface the feed on
-          the all-campaigns dashboard so campaign views never leak org-wide
-          activity from other campaigns. */}
-      {!filters.campaign_id ? (
-        <RecentActivity client={client} organizationId={profile.organization_id} />
-      ) : null}
     </>
   );
 }
