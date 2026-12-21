@@ -2,6 +2,8 @@ import Link from 'next/link';
 import { revalidatePath } from 'next/cache';
 import { requireStaff, isElevated } from '@/lib/auth';
 import { PageHeader } from '@/components/page';
+import { CampaignTeam } from '@/components/campaign-team';
+import { resolveOrgKind } from '@/lib/nav';
 import { Badge, attendanceTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
@@ -12,6 +14,7 @@ import { AddClientForm } from './add-client-form';
 export default async function BrandAmbassadorsPage() {
   const { client, profile } = await requireStaff();
   const elevated = isElevated(profile.role);
+  const orgKind = await resolveOrgKind(client);
 
   const [{ data: bas, error: basError }, { data: clients }, { data: pendingRaw }, { data: regionRows }] =
     await Promise.all([
@@ -48,8 +51,14 @@ export default async function BrandAmbassadorsPage() {
     <>
       <PageHeader
         title="Brand Ambassadors & clients"
-        description="Approve BAs and client stakeholders, manage status, and provision accounts."
+        description={orgKind === 'retail'
+          ? "View store and campaign assignments, manage BAs and approve client stakeholders."
+          : "Approve BAs and client stakeholders, manage status, and provision accounts."}
       />
+
+      {orgKind === 'retail' ? (
+        <CampaignTeam client={client} organizationId={profile.organization_id} />
+      ) : null}
 
       <Card className="mb-6">
         <CardHeader
