@@ -1,7 +1,10 @@
-import { notFound } from 'next/navigation';
-import { requireStaff } from '@/lib/auth';
+import { notFound, redirect } from 'next/navigation';
+import { revalidatePath } from 'next/cache';
+import { isElevated, requireStaff } from '@/lib/auth';
 import { PageHeader, StatCard } from '@/components/page';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input, Label, Select } from '@/components/ui/input';
 import { EmptyRow, Table, TableWrap, Td, Th } from '@/components/ui/table';
 import { Badge, attendanceTone } from '@/components/ui/badge';
 import { weeklyOffDayName } from '@fazoo/config';
@@ -11,11 +14,11 @@ export default async function StoreDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ campaign?: string }>;
+  searchParams: Promise<{ campaign?: string; saved?: string; error?: string }>;
 }) {
-  const { client } = await requireStaff();
+  const { client, profile } = await requireStaff();
   const { id } = await params;
-  const { campaign: campaignParam } = await searchParams;
+  const { campaign: campaignParam, saved, error } = await searchParams;
   // Optional campaign scope: when the visitor arrives from a campaign
   // context, every number on this page must only cover that campaign.
   const campaignId =
@@ -41,6 +44,39 @@ export default async function StoreDetailPage({
   ]);
 
   if (!store) notFound();
+
+  const canEdit = isElevated(profile.role);
+
+  async function updateStore(formData: FormData) {
+    'use server';
+    const { client: c, profile: actor } = await requireStaff();
+    if (!isElevated(actor.role)) return;
+
+    const name = String(formData.get('name') ?? '').trim();
+    const address = String(formData.get('address') ?? '').trim();
+    const latitude = String(formData.get('latitude') ?? '').trim();
+    const longitude = String(formData.get('longitude') ?? '').trim();
+    const radius = String(formData.get('geofence_radius_metres') ?? '').trim();
+    const status = String(formData.get('status') ?? 'active');
+
+    const { error: rpcError } = await c.rpc('admin_update_store' as never, {
+      p_store_id: id,
+      p_name: name,
+      p_address: address || null,
+      // Blank means "leave it alone": the SQL coalesces null onto the current value.
+      p_latitude: latitude === '' ? null : Number(latitude),
+      p_longitude: longitude === '' ? null : Number(longitude),
+      p_geofence_radius_metres: radius === '' ? null : Number(radius),
+      p_status: status === 'inactive' ? 'inactive' : 'active',
+    } as never);
+
+    revalidatePath(`/stores/${id}`);
+    revalidatePath('/stores');
+    if (rpcError) {
+      redirect(`/stores/${id}?error=${encodeURIComponent(rpcError.message)}`);
+    }
+    redirect(`/stores/${id}?saved=1`);
+  }
 
   let logQuery = client
     .from('daily_logs')
@@ -88,6 +124,17 @@ export default async function StoreDetailPage({
         }
       />
 
+      {saved ? (
+        <p className="mb-4 rounded-lg border border-ok/20 bg-ok/10 px-4 py-2 text-sm text-ok">
+          Store location saved.
+        </p>
+      ) : null}
+      {error ? (
+        <p className="mb-4 rounded-lg border border-bad/20 bg-bad/10 px-4 py-2 text-sm text-bad">
+          {error}
+        </p>
+      ) : null}
+
       <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
         <StatCard label="Total units" value={units} />
         <StatCard label="Attendance" value={presentLogs.length} hint="present BA-days" />
@@ -99,6 +146,74 @@ export default async function StoreDetailPage({
           hint={`${store.latitude.toFixed(4)}, ${store.longitude.toFixed(4)}`}
         />
       </div>
+
+      {canEdit ? (
+        <Card className="mt-6">
+          <CardHeader
+            title="Store location & geofence"
+            description="Set the exact in-store pin (lat/lng) and radius. This is what check-in is measured against — the store name stays the same."
+          />
+          <CardBody>
+            <form action={updateStore} className="grid gap-3 md:grid-cols-2">
+              <div className="md:col-span-2">
+                <Label htmlFor="st-name">Store name</Label>
+                <Input id="st-name" name="name" defaultValue={store.name} required minLength={2} />
+              </div>
+              <div className="md:col-span-2">
+                <Label htmlFor="st-address">Address</Label>
+                <Input id="st-address" name="address" defaultValue={store.address ?? ''} />
+              </div>
+              <div>
+                <Label htmlFor="st-lat">Latitude</Label>
+                <Input
+                  id="st-lat"
+                  name="latitude"
+                  type="number"
+                  step="any"
+                  defaultValue={store.latitude}
+                  required
+                />
+              </div>
+              <div>
+                <Label htmlFor="st-lng">Longitude</Label>
+                <Input
+                  id="st-lng"
+                  name="longitude"
+                  type="number"
+                  step="any"
+                  defaultValue={store.longitude}
+                  required
+                />
+              </div>
+              <div>
+                <Label htmlFor="st-radius">Geofence radius (metres)</Label>
+                <Input
+                  id="st-radius"
+                  name="geofence_radius_metres"
+                  type="number"
+                  min={20}
+                  max={2000}
+                  defaultValue={store.geofence_radius_metres}
+                  required
+                />
+              </div>
+              <div>
+                <Label htmlFor="st-status">Status</Label>
+                <Select id="st-status" name="status" defaultValue={store.status}>
+                  <option value="active">active</option>
+                  <option value="inactive">inactive</option>
+                </Select>
+              </div>
+              <div className="md:col-span-2 flex items-center gap-3">
+                <Button type="submit">Save store location</Button>
+                <p className="text-xs text-muted">
+                  Tip: use the BA&apos;s confirmed in-store pin. Radius 200 m is the default.
+                </p>
+              </div>
+            </form>
+          </CardBody>
+        </Card>
+      ) : null}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Card>
