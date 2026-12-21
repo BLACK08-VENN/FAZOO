@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   profile: vi.fn(),
   limit: vi.fn(),
   service: vi.fn(),
+  phoneMatches: vi.fn(),
+  adminUser: vi.fn(),
 }));
 vi.mock('next/headers', () => ({
   headers: async () => new Headers({ 'x-forwarded-for': '192.0.2.1' }),
@@ -30,7 +32,16 @@ function form(identifier = 'person@example.com', next = '/overview') {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.service.mockReturnValue({ rpc: mocks.limit });
+  mocks.service.mockReturnValue({
+    rpc: mocks.limit,
+    from: () => ({ select: () => ({ eq: () => ({ limit: mocks.phoneMatches }) }) }),
+    auth: { admin: { getUserById: mocks.adminUser } },
+  });
+  mocks.phoneMatches.mockResolvedValue({ data: [{ id: 'test-user' }], error: null });
+  mocks.adminUser.mockResolvedValue({
+    data: { user: { id: 'test-user', email: '254712345678@ba.fazoo.app' } },
+    error: null,
+  });
   mocks.limit.mockResolvedValue({ data: true, error: null });
   mocks.signIn.mockResolvedValue({ error: null });
   mocks.getUser.mockResolvedValue({ data: { user: { id: 'test-user' } }, error: null });
@@ -69,6 +80,31 @@ describe('unified sign-in action', () => {
       email: '254712345678@ba.fazoo.app',
       password: 'test-password',
     });
+  });
+  it('resolves a phone to the existing real email without changing the password', async () => {
+    mocks.adminUser.mockResolvedValue({
+      data: { user: { id: 'test-user', email: 'existing@example.com' } },
+      error: null,
+    });
+    mocks.profile.mockResolvedValue({
+      data: { role: 'brand_ambassador', account_status: 'approved' },
+      error: null,
+    });
+    expect((await signInAction({ error: null }, form('0712345678'))).redirectTo).toBe('/brand');
+    expect(mocks.signIn).toHaveBeenCalledWith({ email: 'existing@example.com', password: 'test-password' });
+    expect(mocks.limit).toHaveBeenCalledTimes(3);
+  });
+  it('rejects duplicate phone profiles without trying either password', async () => {
+    mocks.phoneMatches.mockResolvedValue({ data: [{ id: 'first' }, { id: 'second' }], error: null });
+    expect((await signInAction({ error: null }, form('0712345678'))).error).toMatch(/Invalid credentials/);
+    expect(mocks.adminUser).not.toHaveBeenCalled();
+    expect(mocks.signIn).not.toHaveBeenCalled();
+  });
+  it('rejects a session that does not match the resolved profile', async () => {
+    mocks.getUser.mockResolvedValue({ data: { user: { id: 'different-user' } }, error: null });
+    expect((await signInAction({ error: null }, form('0712345678'))).error).toBeTruthy();
+    expect(mocks.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    expect(mocks.profile).not.toHaveBeenCalled();
   });
   it('keeps pending accounts on the access status screen', async () => {
     mocks.profile.mockResolvedValue({

@@ -63,14 +63,49 @@ export async function signInAction(
       return { error: 'Sign-in is temporarily unavailable. Please try again shortly.' };
     }
 
+    // Phone identifiers may belong to accounts provisioned with a real email.
+    // Resolve only on the server, after rate limiting; never expose the email.
+    let resolvedEmail = email;
+    let expectedUserId: string | undefined;
+    if (!identifier.includes('@')) {
+      const service = serviceSupabase();
+      const phone = '+' + email.split('@')[0];
+      const { data: matches, error: lookupError } = await service
+        .from('profiles')
+        .select('id')
+        .eq('phone', phone)
+        .limit(2);
+      if (lookupError || !matches || matches.length > 1) {
+        return { error: 'Invalid credentials. Please try again.' };
+      }
+      if (matches.length === 1) {
+        expectedUserId = matches[0]!.id;
+        const { data: identity, error: identityError } =
+          await service.auth.admin.getUserById(expectedUserId);
+        if (identityError || !identity.user?.email) {
+          return { error: 'Invalid credentials. Please try again.' };
+        }
+        resolvedEmail = identity.user.email.toLowerCase();
+        if (resolvedEmail !== email) {
+          const { data: allowed, error: limitError } = await service.rpc('check_rate_limit', {
+            p_key: `signin:${createHash('sha256').update(resolvedEmail).digest('hex')}`,
+            p_max: RATE_LIMIT_SIGNIN_MAX,
+            p_window_seconds: RATE_LIMIT_SIGNIN_WINDOW_S,
+          });
+          if (limitError || allowed !== true) {
+            return { error: 'Too many sign-in attempts. Please wait a few minutes and try again.' };
+          }
+        }
+      }
+    }
     const client = await serverSupabase();
-    const { error } = await client.auth.signInWithPassword({ email, password });
+    const { error } = await client.auth.signInWithPassword({ email: resolvedEmail, password });
     if (error) {
       return { error: 'Invalid credentials. Please try again.' };
     }
 
     const { data: userData, error: userError } = await client.auth.getUser();
-    if (userError || !userData.user) {
+    if (userError || !userData.user || (expectedUserId && userData.user.id !== expectedUserId)) {
       await client.auth.signOut({ scope: 'local' });
       return { error: 'We could not verify your session. Please sign in again.' };
     }
