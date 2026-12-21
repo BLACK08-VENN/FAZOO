@@ -11,6 +11,7 @@ import type {
   BaVisitStatsResult,
   BooklistStage,
 } from '@fazoo/types';
+import { LocationCard } from '@/components/ba-location-card';
 import { AgencyBadge, StageBadge } from '@/components/stage-badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -90,48 +91,6 @@ async function uploadEvidence(
   const path = `${organizationId}/${userId}/${uploadId}-${slot}.${extension}`;
   await uploadLogPhoto({ client, bucket: 'daily-log-photos', path, file: photo, contentType });
   return path;
-}
-
-function LocationCard({
-  fix,
-  locating,
-  locationError,
-  onLocate,
-  distance,
-}: {
-  fix: LocationFix | null;
-  locating: boolean;
-  locationError: string | null;
-  onLocate: () => void;
-  /** How far the BA is from the store, when that can be measured. */
-  distance: { text: string; blocked: boolean } | null;
-}) {
-  return (
-    <Card className="p-4 sm:p-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-sm font-semibold text-ink">Location</h2>
-          <p className="mt-1 text-xs text-muted">
-            GPS is required. The server verifies the allowed geofence before accepting your log.
-          </p>
-          {fix ? (
-            <p className="mt-2 text-xs font-medium text-ink">
-              Location captured{fix.accuracy ? ` · accuracy about ${Math.round(fix.accuracy)} m` : ''}
-            </p>
-          ) : null}
-          {distance ? (
-            <p className={`mt-1 text-xs font-medium ${distance.blocked ? 'text-bad' : 'text-ink'}`}>
-              {distance.text}
-            </p>
-          ) : null}
-          {locationError ? <p className="mt-2 text-xs font-medium text-bad">{locationError}</p> : null}
-        </div>
-        <Button type="button" variant="outline" onClick={onLocate} disabled={locating}>
-          {locating ? 'Getting location…' : fix ? 'Refresh location' : 'Get my location'}
-        </Button>
-      </div>
-    </Card>
-  );
 }
 
 /**
@@ -704,14 +663,9 @@ function RetailLogForm({ organizationId, userId }: Pick<Props, 'organizationId' 
   // Measured before anything is uploaded, so a BA who is too far away learns
   // it now rather than after sending two photos over mobile data. Check-in is
   // always enforced by the server. A checkout outside the zone may be allowed
-  // as "flagged", so there the distance is reported but never blocks.
+  // as "flagged", so the status is shown but never blocks checkout.
   const geofence = assessGeofence(fix, selected?.assignment);
   const distance = describeGeofence(geofence, selected?.assignment.store_name);
-  const distanceInfo = distance ? { text: distance, blocked: geofence.blocked } : null;
-  const checkoutDistance = describeGeofence(geofence, selected?.assignment.store_name, {
-    enforce: false,
-  });
-  const checkoutDistanceInfo = checkoutDistance ? { text: checkoutDistance, blocked: false } : null;
 
   useEffect(() => {
     if (!selected?.counting) {
@@ -959,7 +913,7 @@ function RetailLogForm({ organizationId, userId }: Pick<Props, 'organizationId' 
             </Card>
           ) : (
             <>
-              <LocationCard fix={fix} locating={locating} locationError={locationError} onLocate={() => void locate()} distance={selected?.log ? checkoutDistanceInfo : distanceInfo} />
+              <LocationCard fix={fix} locating={locating} locationError={locationError} onLocate={() => void locate()} geofence={geofence} />
 
               {!selected?.log ? (
                 <>
@@ -1053,7 +1007,7 @@ function RetailLogForm({ organizationId, userId }: Pick<Props, 'organizationId' 
         </>
       ) : (
         <>
-          <LocationCard fix={fix} locating={locating} locationError={locationError} onLocate={() => void locate()} distance={distanceInfo} />
+          <LocationCard fix={fix} locating={locating} locationError={locationError} onLocate={() => void locate()} geofence={geofence} />
 
           <Card className="p-4 sm:p-5">
             <h2 className="text-sm font-semibold text-ink">3. Evidence & notes</h2>
