@@ -2,6 +2,7 @@ export type AccountStatus = 'pending' | 'approved' | 'rejected' | 'suspended' | 
 
 const PROTECTED = [
   '/today',
+  '/partner-log',
   '/sales',
   '/history',
   '/profile',

@@ -5,6 +5,7 @@ describe('routeRedirect', () => {
   it('protects every operational route', () => {
     for (const route of [
       '/today',
+      '/partner-log',
       '/sales',
       '/history',
       '/profile',

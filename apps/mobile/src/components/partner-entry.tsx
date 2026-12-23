@@ -1,28 +1,12 @@
-import { useEffect, useState } from 'react';
 import { Pressable, Text } from 'react-native';
 import { router } from 'expo-router';
-import { supabase } from '@/lib/supabase';
+import { usePartnerContext } from '@/lib/partner-offline';
 import { useSessionProfile } from '@/lib/session';
 
 export function PartnerEntry() {
   const { profile } = useSessionProfile();
-  const [enabled, setEnabled] = useState(false);
-  useEffect(() => {
-    let cancelled = false;
-    if (!profile) return;
-    supabase
-      .from('organizations')
-      .select('slug')
-      .eq('id', profile.organization_id)
-      .single()
-      .then(({ data }) => {
-        if (!cancelled) setEnabled(data?.slug === 'lenovo-nigeria');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [profile]);
-  if (!enabled) return null;
+  const { context } = usePartnerContext(profile);
+  if (!context) return null;
   return (
     <Pressable
       className="my-4 min-h-14 rounded-2xl bg-primary p-4"
