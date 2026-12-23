@@ -143,6 +143,7 @@ export async function PartnerDashboard({
       </form>
       {ba ? (
         <PartnerForm
+          key={`${profile.organization_id}:${profile.id}:${correction?.id ?? 'new'}`}
           userId={profile.id}
           organizationId={profile.organization_id}
           collectorName={profile.full_name}

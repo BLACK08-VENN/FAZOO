@@ -22,12 +22,20 @@ import {
   partnerTotals,
   type PartnerLogInput,
 } from '@fazoo/validation';
-import type { Json } from '@fazoo/database/database.types';
-import { supabase } from '@/lib/supabase';
-import { useSessionProfile } from '@/lib/session';
+import {
+  cachedPartnerOutlets,
+  partnerOutbox,
+  partnerScope,
+  searchPartnerOutlets,
+  subscribePartnerSync,
+  syncPartnerLogs,
+  usePartnerContext,
+  type PartnerOutlet,
+} from '@/lib/partner-offline';
+import type { PendingPartnerLog } from '@fazoo/validation';
+import { useSessionProfile, type SessionProfile } from '@/lib/session';
 import { Page, Card } from '@/components/ui';
 
-type Outlet = { id: string; company_name: string; city: string; state: string; branch: string };
 type Draft = { values: Record<string, string>; requestId: string; frozen: boolean };
 const initial = () => ({
   visit_date: lagosDate(),
@@ -36,7 +44,18 @@ const initial = () => ({
   sales_basis: 'Actual month',
 });
 export default function PartnerLogScreen() {
-  const { profile } = useSessionProfile();
+  const { profile, loading } = useSessionProfile();
+  if (!profile) return (
+    <Page>
+      {loading ? <ActivityIndicator accessibilityLabel="Loading session" /> : (
+        <Text className="font-sans text-muted">Sign in to access partner collection.</Text>
+      )}
+    </Page>
+  );
+  return <PartnerLogForm key={`${profile.organization_id}:${profile.id}`} profile={profile} />;
+}
+
+function PartnerLogForm({ profile }: { profile: SessionProfile }) {
   const [values, setValues] = useState<Record<string, string>>(initial);
   const [requestId, setRequestId] = useState(() => Crypto.randomUUID());
   const [frozen, setFrozen] = useState(false);
@@ -44,12 +63,15 @@ export default function PartnerLogScreen() {
   const pending = useRef(false);
   const [saved, setSaved] = useState<Draft | null>(null);
   const [notice, setNotice] = useState('');
-  const [outlets, setOutlets] = useState<Outlet[]>([]);
+  const [outlets, setOutlets] = useState<PartnerOutlet[]>([]);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
-  const [allowed, setAllowed] = useState(false);
-  const [thresholds, setThresholds] = useState({ high: 100, medium: 30 });
-  const [checked, setChecked] = useState(false);
+  const { context, checked } = usePartnerContext(profile);
+  const allowed = Boolean(context);
+  const thresholds = context ?? { high: 100, medium: 30 };
+  const [queue, setQueue] = useState<PendingPartnerLog[]>([]);
+  const [syncNotice, setSyncNotice] = useState('');
+  const [syncBusy, setSyncBusy] = useState(false);
   const [picker, setPicker] = useState<{
     key: string;
     label: string;
@@ -65,38 +87,50 @@ export default function PartnerLogScreen() {
       .catch(() => setNotice('Could not load the saved draft.'));
   }, [draftKey]);
   useEffect(() => {
+    if (!profile || !allowed) return;
+    const scope = partnerScope(profile);
     let cancelled = false;
-    const timer = setTimeout(() => {
-      setSearching(true);
-      supabase.rpc('partner_directory', { p_search: query }).then(({ data, error }) => {
-        if (cancelled) return;
-        setChecked(true);
-        setAllowed(!error);
-        if (error) setNotice(error.message);
-        else setOutlets(data as unknown as Outlet[]);
-        setSearching(false);
-      });
-    }, 300);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [query]);
-  useEffect(() => {
-    if (!profile) return;
-    let cancelled = false;
-    supabase.rpc('partner_context').then(({ data, error }) => {
-      if (cancelled) return;
-      if (error) {
-        setNotice(error.message);
-        return;
+    async function refreshQueue() {
+      try {
+        const rows = await partnerOutbox(scope).list();
+        if (!cancelled) setQueue(rows);
+      } catch {
+        if (!cancelled) setSyncNotice('Could not read the pending logs on this device.');
       }
-      setThresholds(data as { high: number; medium: number });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [profile]);
+    }
+    void refreshQueue();
+    const unsubscribe = subscribePartnerSync(() => void refreshQueue());
+    return () => { cancelled = true; unsubscribe(); };
+  }, [profile, allowed]);
+
+  useEffect(() => {
+    if (!profile || !allowed) return;
+    const scope = partnerScope(profile);
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      const cached = await cachedPartnerOutlets(scope, query);
+      if (!cancelled) setOutlets(cached);
+      try {
+        const rows = await searchPartnerOutlets(scope, query);
+        if (!cancelled && rows) setOutlets(rows);
+        if (!cancelled && !rows)
+          setSyncNotice('Live outlet search is unavailable. Use cached results or enter the outlet details manually.');
+      } catch {
+        if (!cancelled) setSyncNotice('Use cached results or enter the outlet details manually.');
+      } finally {
+        if (!cancelled) setSearching(false);
+      }
+    }, 300);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [profile, allowed, query]);
+  async function retrySync() {
+    if (!profile || syncBusy) return;
+    setSyncBusy(true);
+    const result = await syncPartnerLogs();
+    setSyncBusy(false);
+    setSyncNotice(result.error || (result.submitted ? 'Partner logs uploaded successfully.' : 'Pending logs will upload when connected.'));
+  }
   function change(key: string, value: string) {
     setValues((old) => ({ ...old, [key]: value }));
   }
@@ -224,38 +258,28 @@ export default function PartnerLogScreen() {
       setNotice(parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n'));
       return;
     }
+    if (!allowed) return;
     pending.current = true;
     setBusy(true);
-    setFrozen(true);
     try {
-      await AsyncStorage.setItem(draftKey, JSON.stringify({ values, requestId, frozen: true }));
-    } catch {
-      /* Server receipt still protects retries. */
-    }
-    try {
-      const { data, error } = await supabase.rpc('partner_submit_log', {
-        p_client_request_id: requestId,
-        p_payload: parsed.data as unknown as Json,
-      });
-      if (error) {
-        setNotice(error.message);
-        return;
-      }
-      const receipt = data as { id: string };
+      // Persist before attempting any network request. Each log has its own
+      // immutable request ID; a lost response cannot create a duplicate.
+      const outbox = partnerOutbox(partnerScope(profile));
+      await outbox.enqueue(requestId, parsed.data);
       try {
         await AsyncStorage.removeItem(draftKey);
       } catch {
-        /* Best effort clearing of local draft. */
+        // An older frozen draft can safely retry the same receipt.
       }
+      setQueue((await outbox.list().catch(() => null)) ?? queue);
       setSaved(null);
       setFrozen(false);
       setValues(initial());
       setRequestId(Crypto.randomUUID());
-      setNotice(`Submitted successfully. Receipt: ${receipt.id}. Admin can now see your log.`);
+      setNotice('Saved on this device. You can record another outlet now.');
+      void retrySync();
     } catch {
-      setNotice(
-        'Submission was not confirmed. Reconnect and retry the same log. Your answers are saved on this device.',
-      );
+      setNotice('Could not save this log on your device. Your answers are still on this screen; please retry.');
     } finally {
       pending.current = false;
       setBusy(false);
@@ -275,6 +299,27 @@ export default function PartnerLogScreen() {
         Lenovo Nigeria. One outlet per log. Use zero for no sales and Unknown for unavailable
         figures.
       </Text>
+      {allowed ? (
+        <Card>
+          <Text accessibilityLiveRegion="polite" className="font-sans font-bold text-ink">
+            {queue.length ? `${queue.length} partner log${queue.length === 1 ? '' : 's'} pending upload` : 'No pending partner logs'}
+          </Text>
+          {queue.map((entry) => (
+            <Text key={entry.requestId} className="mt-1 font-sans text-sm text-muted">
+              {entry.payload.company_name} — {entry.payload.visit_date} · Saved locally
+            </Text>
+          ))}
+          <Text className="mt-2 font-sans text-xs text-muted">
+            Logs upload automatically when a connection returns and Fazoo is open.
+          </Text>
+          {queue.length > 0 ? (
+            <Pressable disabled={syncBusy} onPress={() => void retrySync()} className="mt-2 min-h-11 justify-center">
+              <Text className="font-sans font-bold text-primary">{syncBusy ? 'Syncing…' : 'Sync now'}</Text>
+            </Pressable>
+          ) : null}
+          {syncNotice ? <Text className="mt-2 font-sans text-xs text-muted">{syncNotice}</Text> : null}
+        </Card>
+      ) : null}
       {!checked ? (
         <ActivityIndicator accessibilityLabel="Checking collection access" />
       ) : !allowed ? (
@@ -416,7 +461,7 @@ export default function PartnerLogScreen() {
             onPress={() => void submit()}
           >
             <Text className="font-sans font-bold text-white">
-              {busy ? 'Submitting…' : frozen ? 'Retry submission' : 'Submit partner log'}
+              {busy ? 'Saving…' : frozen ? 'Queue saved submission' : 'Save and upload partner log'}
             </Text>
           </Pressable>
           <Pressable
@@ -426,15 +471,6 @@ export default function PartnerLogScreen() {
           >
             <Text className="font-sans font-bold text-primary">Save draft</Text>
           </Pressable>
-          {frozen ? (
-            <Pressable
-              disabled={busy}
-              className="mb-3 min-h-11 justify-center"
-              onPress={() => setFrozen(false)}
-            >
-              <Text className="font-sans text-primary">Unlock answers after an error</Text>
-            </Pressable>
-          ) : null}
           {notice ? (
             <Text accessibilityRole="alert" className="my-3 font-sans text-sm text-ink">
               {notice}

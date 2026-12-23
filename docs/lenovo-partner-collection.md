@@ -19,7 +19,9 @@ The form maps all 30 columns in the supplied Nigeria Partner Data Collection wor
 
 ## Drafts and connectivity
 
-Drafts are explicitly saved on the current device under an organization/user-specific key. Submission attempts also save the request ID and answers before calling the server. A lost response can be retried safely. Saved drafts require an explicit restore and are cleared after confirmed submission. This feature does not automatically submit drafts in the background.
+Drafts can be saved explicitly. Submitting a valid log now saves an independent, immutable entry in an account- and organization-scoped local outbox before any upload. Multiple completed logs can be recorded during an outage. The original visit date, reporting month, answers and request ID are retained; server receipt timestamps remain authoritative. The entry is deleted only after a confirmed receipt. A retry reuses its original ID, so an interrupted response cannot create a duplicate.
+
+Native users need to have opened Partner Collection or the Today dashboard online once to verify access and cache the directory. Cached outlets and manual outlet entry are available offline. Native upload retries when connectivity returns, on app resume and periodically while the app is active. The browser form works offline once loaded; retries occur when reconnection is detected across the BA workspace or the workspace is reopened. Authenticated browser pages are intentionally not cached by the service worker, so opening the browser form from a cold start needs connectivity. Fully closing the application pauses uploads until it is reopened. Rejected entries remain in the pending list rather than being discarded. Every upload still goes through the existing authorized submission RPC and idempotency receipt.
 
 ## Dashboard and exports
 

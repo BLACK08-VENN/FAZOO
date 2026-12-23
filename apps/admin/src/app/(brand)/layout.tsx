@@ -1,3 +1,4 @@
+import { PartnerSyncAgent } from '@/components/partners/sync-agent';
 import { NotificationBell } from '@/components/notification-bell';
 import { MaintenanceEntry } from '@/components/maintenance/entry';
 import { WorkspaceLink } from '@/components/workspace-link';
@@ -60,6 +61,9 @@ export default async function BrandLayout({ children }: { children: React.ReactN
 
   return (
     <div className="fazoo-shell flex min-h-screen">
+      {brand.slug === 'lenovo-nigeria' && profile.role === 'brand_ambassador' ? (
+        <PartnerSyncAgent userId={profile.id} organizationId={profile.organization_id} />
+      ) : null}
       <aside
         className="fazoo-glass-dark sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r px-3 py-5 xl:flex"
         aria-label="Brand dashboard navigation"

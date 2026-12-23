@@ -1,7 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { lagosDate } from '@fazoo/config';
 import {
   PARTNER_STATES,
@@ -10,9 +9,12 @@ import {
   PARTNER_MOSTLY,
   PARTNER_CUSTOMERS,
   partnerTotals,
+  partnerLogSchema,
+  type PendingPartnerLog,
   type PartnerLogInput,
 } from '@fazoo/validation';
-import { searchPartners, submitPartnerLog } from '@/app/(brand)/brand/partners/actions';
+import { searchPartners } from '@/app/(brand)/brand/partners/actions';
+import { browserPartnerOutbox, syncBrowserPartnerLogs } from './browser-outbox';
 import { Input, Label, Select } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -36,7 +38,6 @@ export function PartnerForm({
   medium: number;
   correction?: PartnerLog;
 }) {
-  const router = useRouter();
   const [values, setValues] = useState<Record<string, string>>({
     visit_date: lagosDate(),
     reporting_month: lagosDate().slice(0, 7),
@@ -45,9 +46,64 @@ export function PartnerForm({
   });
   const [requestId, setRequestId] = useState('');
   const [frozen, setFrozen] = useState(false);
+  const [correctionQueued, setCorrectionQueued] = useState(false);
   const [saved, setSaved] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  const syncingRef = useRef(false);
+  const [syncing, setSyncing] = useState(false);
+  const [online, setOnline] = useState(true);
+  const [queue, setQueue] = useState<PendingPartnerLog[]>([]);
+  const [syncNotice, setSyncNotice] = useState('');
+  const outbox = useCallback(() => browserPartnerOutbox({ userId, organizationId }), [userId, organizationId]);
+  const sync = useCallback(async () => {
+    if (syncingRef.current || !navigator.onLine) return;
+    syncingRef.current = true;
+    setSyncing(true);
+    try {
+      const result = await syncBrowserPartnerLogs({ userId, organizationId });
+      setQueue(await outbox().list());
+      setSyncNotice(result.error || (result.submitted ? 'Partner logs uploaded successfully.' : ''));
+    } catch {
+      setSyncNotice('Connection interrupted. Pending logs remain saved on this device.');
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
+    }
+  }, [outbox, userId, organizationId]);
+  useEffect(() => {
+    let cancelled = false;
+    async function refreshQueue() {
+      try {
+        const rows = await outbox().list();
+        if (!cancelled) setQueue(rows);
+      } catch {
+        if (!cancelled) setSyncNotice('Could not read pending logs in this browser.');
+      }
+    }
+    const reconnect = () => {
+      setOnline(navigator.onLine);
+      void refreshQueue();
+      if (navigator.onLine) void sync();
+    };
+    window.addEventListener('online', reconnect);
+    window.addEventListener('offline', reconnect);
+    window.addEventListener('storage', reconnect);
+    window.addEventListener('focus', reconnect);
+    const queueChanged = () => void refreshQueue();
+    window.addEventListener('fazoo-partner-outbox-change', queueChanged);
+    const timer = window.setInterval(reconnect, 30_000);
+    reconnect();
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', reconnect);
+      window.removeEventListener('offline', reconnect);
+      window.removeEventListener('storage', reconnect);
+      window.removeEventListener('focus', reconnect);
+      window.removeEventListener('fazoo-partner-outbox-change', queueChanged);
+      window.clearInterval(timer);
+    };
+  }, [outbox, sync]);
   const [notice, setNotice] = useState('');
   const [fieldIssues, setFieldIssues] = useState<FieldIssue[]>([]);
   const [validationOpen, setValidationOpen] = useState(false);
@@ -100,12 +156,30 @@ export function PartnerForm({
     const timer = setTimeout(() => {
       setSearching(true);
       setSearchError('');
-      searchPartners(query)
+      const outletKey = `fazoo-partner-outlets:${organizationId}:${userId}`;
+      let cached: PartnerOutlet[] = [];
+      try {
+        cached = JSON.parse(localStorage.getItem(outletKey) ?? '[]') as PartnerOutlet[];
+        const search = query.trim().toLowerCase();
+        setOutlets(cached.filter((row) => [row.company_name, row.city, row.state, row.branch].join(' ').toLowerCase().includes(search)).slice(0, 50));
+      } catch { /* Manual outlet entry still works. */ }
+      if (!navigator.onLine) {
+        setSearching(false);
+        setSearchError('Offline: select a cached outlet or enter the outlet details manually.');
+        return;
+      }
+      searchPartners(query, { userId, organizationId })
         .then((rows) => {
-          if (!cancelled) setOutlets(rows);
+          if (!cancelled) {
+            setOutlets(rows);
+            try {
+              const combined = [...rows, ...cached.filter((row) => !rows.some((next) => next.id === row.id))];
+              localStorage.setItem(outletKey, JSON.stringify(combined.slice(0, 500)));
+            } catch { /* Live results remain available. */ }
+          }
         })
         .catch(() => {
-          if (!cancelled) setSearchError('Outlet search could not load. Retry when connected.');
+          if (!cancelled) setSearchError('Live outlet search is unavailable. Use the cached results or enter outlet details manually.');
         })
         .finally(() => {
           if (!cancelled) setSearching(false);
@@ -115,7 +189,7 @@ export function PartnerForm({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, online, organizationId, userId]);
   function update(key: string, value: string) {
     setValues((old) => ({ ...old, [key]: value }));
     setFieldIssues((issues) => issues.filter((issue) => issue.id !== `partner-${key}`));
@@ -223,7 +297,7 @@ export function PartnerForm({
   const totals = partnerTotals(sales, high, medium);
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busyRef.current) return;
+    if (busyRef.current || correctionQueued) return;
     const fields = Array.from(
       e.currentTarget.querySelectorAll<
         HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
@@ -281,43 +355,39 @@ export function PartnerForm({
       notes: values.notes || '',
       correction_of: correction?.id || null,
     };
-    // Freeze the exact request after an attempt, so a lost response can be retried safely.
-    setFrozen(true);
-    try {
-      localStorage.setItem(draftKey, JSON.stringify({ values, requestId, frozen: true }));
-    } catch {
-      /* Submission can proceed without local persistence. */
+    const parsed = partnerLogSchema.safeParse(payload);
+    if (!parsed.success) {
+      setNotice(parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; '));
+      setBusy(false);
+      busyRef.current = false;
+      return;
     }
     try {
-      const result = await submitPartnerLog(requestId, payload);
-      if (result.error) {
-        setNotice(result.error);
-        return;
-      }
+      // Store each validated log independently so another visit can be
+      // recorded before this one reaches the server.
+      await outbox().enqueue(requestId, parsed.data);
       try {
         localStorage.removeItem(draftKey);
-      } catch {
-        /* The server receipt remains authoritative. */
-      }
+      } catch { /* The queued request remains safe. */ }
+      setQueue((await outbox().list().catch(() => null)) ?? queue);
       setSaved(null);
       setFrozen(false);
       setRequestId(crypto.randomUUID());
-      setValues({
-        visit_date: lagosDate(),
-        reporting_month: lagosDate().slice(0, 7),
-        visit_method: 'Visit',
-        sales_basis: 'Actual month',
-      });
-      setNotice(
-        `Submitted successfully. Receipt: ${result.data?.id}. Your log is now available to admin.`,
-      );
-      if (correction)
-        router.replace(`/brand/partners?month=${payload.reporting_month.slice(0, 7)}`);
-      router.refresh();
+      if (!correction) {
+        setValues({
+          visit_date: lagosDate(),
+          reporting_month: lagosDate().slice(0, 7),
+          visit_method: 'Visit',
+          sales_basis: 'Actual month',
+        });
+      } else {
+        setFrozen(true);
+        setCorrectionQueued(true);
+      }
+      setNotice('Partner log saved on this device. It will upload automatically when connected.');
+      void sync();
     } catch {
-      setNotice(
-        'Submission was not confirmed. Reconnect and retry the same log. Your answers have been kept.',
-      );
+      setNotice('Could not save this log on this device. Your answers are still here; retry before closing the page.');
     } finally {
       setBusy(false);
       busyRef.current = false;
@@ -332,6 +402,23 @@ export function PartnerForm({
         One outlet per log. Collected by {collectorName}. Required fields are marked *. Use zero
         for no sales and Unknown for unavailable figures.
       </p>
+      <div className="mt-4 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm" aria-live="polite">
+        <p className="font-semibold text-ink">
+          {online ? 'Online' : 'Offline — you can keep recording'} · {queue.length} pending upload{queue.length === 1 ? '' : 's'}
+        </p>
+        {queue.map((entry) => (
+          <p key={entry.requestId} className="mt-1 text-muted">
+            {entry.payload.company_name} — {entry.payload.visit_date} · Saved locally
+          </p>
+        ))}
+        <p className="mt-1 text-xs text-muted">Keep the Fazoo workspace open or reopen it after reconnecting to upload automatically.</p>
+        {queue.length ? (
+          <Button type="button" variant="outline" disabled={syncing || !online} onClick={() => void sync()}>
+            {syncing ? 'Syncing…' : 'Sync now'}
+          </Button>
+        ) : null}
+        {syncNotice ? <p className="mt-2 text-xs text-muted">{syncNotice}</p> : null}
+      </div>
       {saved ? (
         <div className="my-4 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm">
           A saved draft is available on this device.
@@ -501,32 +588,16 @@ export function PartnerForm({
         </div>
         {frozen ? (
           <p className="text-sm text-muted">
-            This submission is held for a safe retry. To change answers after an error, unlock
-            it. If a submission succeeded, use its correction action in the log history.
+            These answers are held for a safe retry using the original request ID.
           </p>
         ) : null}
         <div className="flex flex-wrap gap-3">
-          <Button type="submit" disabled={busy || !requestId}>
-            {busy ? 'Submitting…' : frozen ? 'Retry submission' : 'Submit partner log'}
+          <Button type="submit" disabled={busy || !requestId || correctionQueued}>
+            {busy ? 'Saving…' : correctionQueued ? 'Correction saved' : frozen ? 'Queue saved submission' : 'Save and upload partner log'}
           </Button>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => saveDraft()}>
+          <Button type="button" variant="outline" disabled={busy || correctionQueued} onClick={() => saveDraft()}>
             Save draft
           </Button>
-          {frozen ? (
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={busy}
-              onClick={() => {
-                setFrozen(false);
-                setNotice(
-                  'Answers unlocked. Retry protection still uses the same receipt. If already submitted, use a correction.',
-                );
-              }}
-            >
-              Unlock answers
-            </Button>
-          ) : null}
         </div>
         {notice ? (
           <p

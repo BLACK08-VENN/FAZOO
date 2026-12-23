@@ -5,6 +5,7 @@ import { ActivityIndicator, View } from 'react-native';
 import { useFonts } from 'expo-font';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as Sentry from '@sentry/react-native';
+import { usePartnerSync } from '@/lib/partner-offline';
 import { useRouteGuard } from '@/lib/guard';
 import { useRecoveryLinks } from '@/lib/recovery';
 import { AppBackdrop } from '@/components/ui';
@@ -20,6 +21,7 @@ Sentry.init({
 });
 
 function RootLayout() {
+  usePartnerSync();
   useEffect(() => {
     void configureNotificationSound();
   }, []);

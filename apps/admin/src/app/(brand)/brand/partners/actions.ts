@@ -1,23 +1,27 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { partnerLogSchema } from '@fazoo/validation';
+import { partnerLogSchema, type PartnerScope } from '@fazoo/validation';
 import type { Json } from '@fazoo/database/database.types';
 import { requirePartnerAccess } from '@/lib/partners-server';
 import type { PartnerOutlet } from '@/lib/partners';
 
-export async function searchPartners(search: string): Promise<PartnerOutlet[]> {
-  const { client } = await requirePartnerAccess();
+export async function searchPartners(search: string, scope: PartnerScope): Promise<PartnerOutlet[]> {
+  const { client, profile } = await requirePartnerAccess();
+  if (!scope || profile.id !== scope.userId || profile.organization_id !== scope.organizationId)
+    throw new Error('Sign in with the account that opened partner collection.');
   const { data, error } = await client.rpc('partner_directory', {
     p_search: String(search).slice(0, 200),
   });
   if (error) throw new Error(error.message);
   return data as unknown as PartnerOutlet[];
 }
-export async function submitPartnerLog(requestId: string, payload: unknown) {
+export async function submitPartnerLog(requestId: string, payload: unknown, scope: PartnerScope) {
   const { client, profile } = await requirePartnerAccess();
   if (profile.role !== 'brand_ambassador')
     return { error: 'Only merchandisers may submit logs.' };
+  if (!scope || profile.id !== scope.userId || profile.organization_id !== scope.organizationId)
+    return { error: 'Sign in with the BA account that recorded this log.' };
   const validId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
     requestId,
   );
